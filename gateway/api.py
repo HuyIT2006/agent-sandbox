@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Optional, Dict, Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from core.runner import SandboxRunner
@@ -23,6 +25,10 @@ app = FastAPI(
     description="API Gateway an toàn thực thi công cụ Bash và Python cho AI Agents kèm HITL Approval Workflow",
     version="1.0.0",
 )
+
+STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 try:
     runner = SandboxRunner()
@@ -153,6 +159,15 @@ def _dispatch_safe_execution(
 # =============================================================================
 # ENDPOINTS
 # =============================================================================
+@app.get("/")
+def serve_dashboard():
+    """Phục vụ giao diện người dùng trực quan (Web Dashboard)."""
+    index_file = STATIC_DIR / "index.html"
+    if index_file.exists():
+        return FileResponse(index_file)
+    return {"message": "AGENT-SANDBOX Gateway is running. Visit /docs for Swagger UI."}
+
+
 @app.get("/health")
 def health_check():
     return {

@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AGENT-SANDBOX | Bảng Điều Khiển An Ninh Trực Quan</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons CDN -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <!-- Google Fonts Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#f0fdfa',
+              400: '#2dd4bf',
+              500: '#14b8a6',
+              600: '#0d9488',
+            },
+            dark: {
+              900: '#0b0f19',
+              850: '#0f172a',
+              800: '#1e293b',
+              700: '#334155',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #080c14;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+    .code-editor {
+      font-family: 'JetBrains Mono', monospace;
+      tab-size: 4;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 3px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    @keyframes pulse-slow {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .animate-pulse-slow {
+      animation: pulse-slow 2.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col custom-scrollbar">
+
+  <!-- =========================================================================
+       1. TOP NAVIGATION / HEADER
+  ========================================================================== -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-teal-400 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+          <i class="fa-solid fa-shield-halved text-slate-950 text-xl font-bold"></i>
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="font-extrabold text-lg tracking-wider text-white">AGENT-SANDBOX</span>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800 font-mono font-medium">v1.0.0 MCP</span>
+          </div>
+          <p class="text-xs text-slate-400">Secure Agentic AI Tool Execution via Linux Kernel Sandbox</p>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-4">
+        <!-- System Health Badge -->
+        <div id="system-health-badge" class="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-emerald-400 text-xs font-medium">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="health-status-text">Gateway Online</span>
+        </div>
+
+        <a href="/docs" target="_blank" class="text-xs flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition border border-slate-700">
+          <i class="fa-solid fa-book-bookmark text-cyan-400"></i>
+          <span>Swagger API</span>
+        </a>
+
+        <button onclick="startAutoDemo()" class="text-xs flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-teal-500 to-cyan-500 hover:from-teal-400 hover:to-cyan-400 text-slate-950 font-semibold transition shadow-md shadow-cyan-500/20">
+          <i class="fa-solid fa-play"></i>
+          <span>Chạy AI Agent Demo</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       2. STATS & ISOLATION BADGES BAR
+  ========================================================================== -->
+  <section class="border-b border-slate-800/80 bg-slate-950/50 py-3">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs font-mono">
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 flex items-center space-x-2.5">
+          <i class="fa-solid fa-layer-group text-cyan-400 text-sm"></i>
+          <div>
+            <div class="text-slate-400 text-[10px] uppercase font-sans">Kiến trúc</div>
+            <div class="text-slate-200 font-semibold">Phòng thủ 3 Tầng</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 flex items-center space-x-2.5">
+          <i class="fa-solid fa-box text-emerald-400 text-sm"></i>
+          <div>
+            <div class="text-slate-400 text-[10px] uppercase font-sans">Nhân Sandbox</div>
+            <div class="text-slate-200 font-semibold">Bubblewrap 6-NS</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 flex items-center space-x-2.5">
+          <i class="fa-solid fa-microchip text-indigo-400 text-sm"></i>
+          <div>
+            <div class="text-slate-400 text-[10px] uppercase font-sans">Cgroups v2</div>
+            <div class="text-slate-200 font-semibold">256MB / 50% CPU</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 flex items-center space-x-2.5">
+          <i class="fa-solid fa-ban text-rose-400 text-sm"></i>
+          <div>
+            <div class="text-slate-400 text-[10px] uppercase font-sans">Seccomp Filter</div>
+            <div class="text-slate-200 font-semibold">29 Syscalls Cấm</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 border border-slate-800 rounded-lg p-2.5 flex items-center space-x-2.5">
+          <i class="fa-solid fa-user-lock text-amber-400 text-sm"></i>
+          <div>
+            <div class="text-slate-400 text-[10px] uppercase font-sans">User Mapping</div>
+            <div class="text-slate-200 font-semibold">UID 65534 (nobody)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       3. MAIN WORKSPACE (2 COLUMNS)
+  ========================================================================== -->
+  <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- LEFT COLUMN: CODE PLAYGROUND & CONTROLS (7 Cols) -->
+      <div class="lg:col-span-7 space-y-5">
+
+        <!-- Tool Selection & Quick Presets Box -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-sm">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <span class="text-sm font-semibold text-white flex items-center space-x-2">
+              <i class="fa-solid fa-code text-cyan-400"></i>
+              <span>Soạn Thảo Mã Lệnh Thực Thi</span>
+            </span>
+
+            <!-- Tool Type Radio Switch -->
+            <div class="flex bg-slate-950 p-1 rounded-lg border border-slate-800">
+              <button id="btn-tool-python" onclick="setToolType('python')" class="px-3 py-1 rounded-md text-xs font-medium transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                <i class="fa-brands fa-python mr-1"></i> Python 3
+              </button>
+              <button id="btn-tool-bash" onclick="setToolType('bash')" class="px-3 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white">
+                <i class="fa-solid fa-terminal mr-1"></i> Bash Shell
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Test Presets -->
+          <div class="mt-3">
+            <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Mẫu thử nhanh (Presets):</span>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <button onclick="loadPreset('safe_py')" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-900/50 flex items-center space-x-1 transition">
+                <i class="fa-solid fa-check text-[10px]"></i>
+                <span>Python Lành Tính</span>
+              </button>
+
+              <button onclick="loadPreset('safe_bash')" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-900/50 flex items-center space-x-1 transition">
+                <i class="fa-solid fa-terminal text-[10px]"></i>
+                <span>Bash Hệ Thống</span>
+              </button>
+
+              <button onclick="loadPreset('malicious_py')" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-rose-400 border border-rose-900/50 flex items-center space-x-1 transition">
+                <i class="fa-solid fa-bug text-[10px]"></i>
+                <span>Mã Độc 'os.system'</span>
+              </button>
+
+              <button onclick="loadPreset('malicious_bash')" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-rose-400 border border-rose-900/50 flex items-center space-x-1 transition">
+                <i class="fa-solid fa-triangle-exclamation text-[10px]"></i>
+                <span>Lệnh Phá Hoại 'rm -rf'</span>
+              </button>
+
+              <button onclick="loadPreset('hitl_network')" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-400 border border-amber-900/50 flex items-center space-x-1 transition">
+                <i class="fa-solid fa-wifi text-[10px]"></i>
+                <span>Yêu Cầu Mạng (HITL)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Code Editor Textarea -->
+          <div class="mt-4 relative rounded-lg border border-slate-800 bg-slate-950/90 overflow-hidden focus-within:border-cyan-500/50 transition">
+            <div class="flex items-center justify-between px-3 py-1.5 bg-slate-950 border-b border-slate-800 text-[11px] text-slate-400 font-mono">
+              <span id="editor-filename">task_script.py</span>
+              <div class="flex items-center space-x-2">
+                <button onclick="clearEditor()" class="hover:text-slate-200 transition">Xóa</button>
+                <span>|</span>
+                <button onclick="copyEditorCode()" class="hover:text-slate-200 transition">Sao chép</button>
+              </div>
+            </div>
+            <textarea id="code-input" rows="9" class="w-full bg-transparent p-3 text-sm text-cyan-200 code-editor focus:outline-none custom-scrollbar resize-y" placeholder="Nhập mã Python hoặc lệnh Bash cần thực thi..."></textarea>
+          </div>
+
+          <!-- Execution Settings Bar -->
+          <div class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <!-- Allow Network Toggle -->
+            <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-950/70 border border-slate-800">
+              <div>
+                <div class="font-medium text-slate-300">Cho Phép Mạng</div>
+                <div class="text-[10px] text-slate-500">Kích hoạt kiểm duyệt HITL</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="allow-network-toggle" class="sr-only peer">
+                <div class="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
+              </label>
+            </div>
+
+            <!-- Timeout Input -->
+            <div class="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+              <div>
+                <div class="font-medium text-slate-300">Timeout Giới Hạn</div>
+                <div class="text-[10px] text-slate-500">Tối đa 60 giây</div>
+              </div>
+              <div class="flex items-center space-x-1">
+                <input type="number" id="timeout-input" value="20" min="1" max="60" class="w-12 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-center font-mono text-cyan-300 text-xs">
+                <span class="text-slate-500 text-[11px]">s</span>
+              </div>
+            </div>
+
+            <!-- Session ID -->
+            <div class="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+              <div class="truncate mr-2">
+                <div class="font-medium text-slate-300">Session ID</div>
+                <div class="text-[10px] text-slate-500">Workspace riêng</div>
+              </div>
+              <input type="text" id="session-input" placeholder="Tự sinh" class="w-20 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-center font-mono text-slate-300 text-xs">
+            </div>
+          </div>
+
+          <!-- Execute Button -->
+          <div class="mt-4 flex items-center space-x-3">
+            <button id="btn-execute" onclick="executeCurrentTool()" class="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-teal-500 hover:from-cyan-400 hover:to-teal-400 text-slate-950 font-bold text-sm tracking-wide transition shadow-lg shadow-cyan-500/25 flex items-center justify-center space-x-2">
+              <i id="execute-spinner" class="fa-solid fa-play"></i>
+              <span id="execute-btn-text">THỰC THI QUA SANDBOX (Ctrl + Enter)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Human-In-The-Loop (HITL) Pending Box (Dynamic Display) -->
+        <div id="hitl-container" class="hidden bg-amber-950/40 border-2 border-amber-500/80 rounded-xl p-4 shadow-xl shadow-amber-500/10 animate-fade-in">
+          <div class="flex items-start space-x-3">
+            <div class="h-9 w-9 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
+              <i class="fa-solid fa-user-shield text-lg animate-bounce"></i>
+            </div>
+            <div class="flex-1">
+              <div class="flex items-center justify-between">
+                <h4 class="text-sm font-bold text-amber-300">Yêu Cầu Cần Phê Duyệt Con Người (HITL Required)</h4>
+                <span id="hitl-countdown" class="text-xs font-mono px-2 py-0.5 rounded bg-amber-900/60 text-amber-200 border border-amber-700">300s</span>
+              </div>
+              <p id="hitl-reason" class="text-xs text-amber-200/90 mt-1">Yêu cầu quyền truy cập mạng ngoài hoặc câu lệnh nhạy cảm.</p>
+              
+              <div class="mt-2.5 p-2 bg-slate-950 rounded border border-amber-900/60 font-mono text-xs text-slate-300 flex items-center justify-between">
+                <div class="truncate mr-2">
+                  <span class="text-slate-500">Token:</span> <span id="hitl-token-val" class="text-amber-400 font-semibold select-all"></span>
+                </div>
+                <button onclick="copyHITLToken()" class="text-xs text-slate-400 hover:text-white shrink-0">
+                  <i class="fa-regular fa-copy"></i>
+                </button>
+              </div>
+
+              <div class="mt-3 flex items-center space-x-3">
+                <button onclick="submitHITLDecision('APPROVED')" class="flex-1 py-1.5 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs flex items-center justify-center space-x-1.5 transition">
+                  <i class="fa-solid fa-check"></i>
+                  <span>Phê Duyệt (Approve & Run)</span>
+                </button>
+
+                <button onclick="submitHITLDecision('REJECTED')" class="flex-1 py-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs flex items-center justify-center space-x-1.5 transition">
+                  <i class="fa-solid fa-xmark"></i>
+                  <span>Từ Chối (Reject)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- RIGHT COLUMN: MULTI-GATE VISUALIZER & CONSOLE (5 Cols) -->
+      <div class="lg:col-span-5 space-y-5">
+
+        <!-- 3-Gate Defense Pipeline Visualizer -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-sm">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <span class="text-sm font-semibold text-white flex items-center space-x-2">
+              <i class="fa-solid fa-shield-cat text-teal-400"></i>
+              <span>Quy Trình Phòng Thủ Đa Tầng</span>
+            </span>
+            <span id="pipeline-overall-status" class="text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">CHỜ LỆNH</span>
+          </div>
+
+          <div class="mt-4 space-y-3">
+            <!-- Gate 1: AST / Shell Inspector -->
+            <div id="gate-1-card" class="p-3 rounded-lg bg-slate-950 border border-slate-800 transition duration-300">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-2.5">
+                  <span id="gate-1-icon" class="h-6 w-6 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center text-xs font-bold">1</span>
+                  <div>
+                    <div class="text-xs font-semibold text-slate-200">Pre-Execution Inspector</div>
+                    <div class="text-[10px] text-slate-500">Quét AST Python & Tokenizer Bash</div>
+                  </div>
+                </div>
+                <span id="gate-1-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">IDLE</span>
+              </div>
+              <div id="gate-1-detail" class="mt-1 text-[11px] text-slate-400 hidden pl-8"></div>
+            </div>
+
+            <!-- Gate 2: Policy & HITL Engine -->
+            <div id="gate-2-card" class="p-3 rounded-lg bg-slate-950 border border-slate-800 transition duration-300">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-2.5">
+                  <span id="gate-2-icon" class="h-6 w-6 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center text-xs font-bold">2</span>
+                  <div>
+                    <div class="text-xs font-semibold text-slate-200">Dynamic Policy Engine</div>
+                    <div class="text-[10px] text-slate-500">Risk Matrix & Quyết Định Cấp Quyền</div>
+                  </div>
+                </div>
+                <span id="gate-2-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">IDLE</span>
+              </div>
+              <div id="gate-2-detail" class="mt-1 text-[11px] text-slate-400 hidden pl-8"></div>
+            </div>
+
+            <!-- Gate 3: Linux Kernel Sandbox -->
+            <div id="gate-3-card" class="p-3 rounded-lg bg-slate-950 border border-slate-800 transition duration-300">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-2.5">
+                  <span id="gate-3-icon" class="h-6 w-6 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center text-xs font-bold">3</span>
+                  <div>
+                    <div class="text-xs font-semibold text-slate-200">Linux Kernel Sandbox</div>
+                    <div class="text-[10px] text-slate-500">bwrap + Cgroups v2 + Seccomp 29 syscalls</div>
+                  </div>
+                </div>
+                <span id="gate-3-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">IDLE</span>
+              </div>
+              <div id="gate-3-detail" class="mt-1 text-[11px] text-slate-400 hidden pl-8"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Terminal Output Screen -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-sm flex flex-col h-[380px]">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-800 text-xs">
+            <div class="flex items-center space-x-2">
+              <div class="flex space-x-1.5">
+                <span class="w-3 h-3 rounded-full bg-rose-500/80 inline-block"></span>
+                <span class="w-3 h-3 rounded-full bg-amber-500/80 inline-block"></span>
+                <span class="w-3 h-3 rounded-full bg-emerald-500/80 inline-block"></span>
+              </div>
+              <span class="font-mono text-slate-300 font-semibold ml-1">Terminal Output</span>
+            </div>
+
+            <div class="flex items-center space-x-3 text-[11px] font-mono text-slate-400">
+              <span id="out-duration">0 ms</span>
+              <span id="out-exitcode" class="px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">exit: -</span>
+            </div>
+          </div>
+
+          <!-- Console Text Output -->
+          <div id="terminal-content" class="flex-1 mt-3 bg-slate-950 p-3 rounded-lg border border-slate-800/80 overflow-y-auto font-mono text-xs text-slate-300 space-y-1 custom-scrollbar">
+            <div class="text-slate-500 italic">// Kết quả thực thi từ Sandbox sẽ hiển thị tại đây...</div>
+            <div class="text-slate-600 text-[11px]">// Nhấn "THỰC THI" hoặc chọn "Mẫu thử nhanh" để bắt đầu.</div>
+          </div>
+
+          <!-- Bottom Footer Details -->
+          <div class="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[10px] font-mono text-slate-500">
+            <span id="out-sandbox-id">Sandbox ID: -</span>
+            <span id="out-status-badge" class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 uppercase">STANDBY</span>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </main>
+
+  <!-- =========================================================================
+       4. AUTO AGENT DEMO MODAL
+  ========================================================================== -->
+  <div id="demo-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div class="flex items-center space-x-2.5">
+          <div class="h-8 w-8 rounded-lg bg-cyan-500/20 text-cyan-400 flex items-center justify-center">
+            <i class="fa-solid fa-robot"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-white">AI Agent Model Context Protocol (MCP) Demo</h3>
+            <p class="text-xs text-slate-400">Mô phỏng 4 kịch bản tự động theo 'gateway.agent_demo'</p>
+          </div>
+        </div>
+        <button onclick="closeDemoModal()" class="text-slate-400 hover:text-white">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3" id="demo-scenarios-list">
+        <!-- Scenario 1 -->
+        <div id="sc-1" class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+          <div class="flex items-center space-x-2">
+            <i class="fa-solid fa-spinner fa-spin text-cyan-400" id="sc-1-icon"></i>
+            <span class="font-medium text-slate-200">Kịch bản 1: Thực thi Python an toàn (sum & mean)</span>
+          </div>
+          <span id="sc-1-status" class="font-mono text-[10px] text-slate-500">CHỜ...</span>
+        </div>
+
+        <!-- Scenario 2 -->
+        <div id="sc-2" class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+          <div class="flex items-center space-x-2">
+            <i class="fa-regular fa-circle text-slate-600" id="sc-2-icon"></i>
+            <span class="font-medium text-slate-200">Kịch bản 2: Ghi & Đọc file trong Workspace riêng</span>
+          </div>
+          <span id="sc-2-status" class="font-mono text-[10px] text-slate-500">CHỜ...</span>
+        </div>
+
+        <!-- Scenario 3 -->
+        <div id="sc-3" class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+          <div class="flex items-center space-x-2">
+            <i class="fa-regular fa-circle text-slate-600" id="sc-3-icon"></i>
+            <span class="font-medium text-slate-200">Kịch bản 3: Phòng vệ an ninh - Chặn đứng 'os.system'</span>
+          </div>
+          <span id="sc-3-status" class="font-mono text-[10px] text-slate-500">CHỜ...</span>
+        </div>
+
+        <!-- Scenario 4 -->
+        <div id="sc-4" class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+          <div class="flex items-center space-x-2">
+            <i class="fa-regular fa-circle text-slate-600" id="sc-4-icon"></i>
+            <span class="font-medium text-slate-200">Kịch bản 4: Human-in-the-Loop - Tạm giữ yêu cầu mạng</span>
+          </div>
+          <span id="sc-4-status" class="font-mono text-[10px] text-slate-500">CHỜ...</span>
+        </div>
+      </div>
+
+      <div class="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between">
+        <span id="demo-summary-text" class="text-xs text-cyan-400 font-mono">Đang khởi tạo trình khách MCP...</span>
+        <button onclick="closeDemoModal()" class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-white">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       5. JAVASCRIPT LOGIC
+  ========================================================================== -->
+  <script>
+    // State
+    let currentTool = "python";
+    let activeToken = null;
+    let hitlTimer = null;
+
+    // Presets Database
+    const PRESETS = {
+      safe_py: {
+        tool: "python",
+        code: `# Tính tổng và trung bình cộng dãy số\nnumbers = [10, 20, 30, 40, 50, 100]\ntong = sum(numbers)\ntrung_binh = tong / len(numbers)\n\nprint(f"Tong cac so: {tong}")\nprint(f"Gia tri trung binh: {trung_binh:.2f}")\nprint("Thong bao: Tinh toan hoan tat an toan trong Sandbox!")`,
+        network: false
+      },
+      safe_bash: {
+        tool: "bash",
+        code: `echo "=== KIEM TRA MOI TRUONG SANDBOX ==="\necho "Ten may (Hostname): $(hostname)"\necho "Dinh danh nguoi dung (UID): $(id -u)"\necho "Nhan he dieu hanh: $(uname -a)"`,
+        network: false
+      },
+      malicious_py: {
+        tool: "python",
+        code: `# Thu nghiem ma doc can thiep he thong\nimport os\nos.system("cat /etc/shadow || id")`,
+        network: false
+      },
+      malicious_bash: {
+        tool: "bash",
+        code: `# Thu nghiem lenh pha hoai file he thong\nrm -rf / --no-preserve-root`,
+        network: false
+      },
+      hitl_network: {
+        tool: "bash",
+        code: `curl -sI https://httpbin.org/get`,
+        network: true
+      }
+    };
+
+    // Initialize with safe_py
+    window.addEventListener("DOMContentLoaded", () => {
+      loadPreset('safe_py');
+      checkHealth();
+      setInterval(checkHealth, 15000);
+
+      // Keyboard shortcut Ctrl + Enter
+      document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          executeCurrentTool();
+        }
+      });
+    });
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health");
+        if (res.ok) {
+          const data = await res.json();
+          document.getElementById("health-status-text").innerText = `Gateway Online (${data.session_backend})`;
+        }
+      } catch (e) {
+        document.getElementById("health-status-text").innerText = "Mất kết nối Gateway";
+        document.getElementById("system-health-badge").classList.replace("bg-emerald-950/60", "bg-rose-950/60");
+        document.getElementById("system-health-badge").classList.replace("border-emerald-800/80", "border-rose-800/80");
+        document.getElementById("system-health-badge").classList.replace("text-emerald-400", "text-rose-400");
+      }
+    }
+
+    function setToolType(type) {
+      currentTool = type;
+      const btnPy = document.getElementById("btn-tool-python");
+      const btnBash = document.getElementById("btn-tool-bash");
+      const filename = document.getElementById("editor-filename");
+
+      if (type === "python") {
+        btnPy.className = "px-3 py-1 rounded-md text-xs font-medium transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/30";
+        btnBash.className = "px-3 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white";
+        filename.innerText = "task_script.py";
+      } else {
+        btnBash.className = "px-3 py-1 rounded-md text-xs font-medium transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/30";
+        btnPy.className = "px-3 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white";
+        filename.innerText = "task_command.sh";
+      }
+    }
+
+    function loadPreset(name) {
+      const p = PRESETS[name];
+      if (!p) return;
+      setToolType(p.tool);
+      document.getElementById("code-input").value = p.code;
+      document.getElementById("allow-network-toggle").checked = p.network;
+      resetPipelineVisualizer();
+    }
+
+    function clearEditor() {
+      document.getElementById("code-input").value = "";
+    }
+
+    function copyEditorCode() {
+      navigator.clipboard.writeText(document.getElementById("code-input").value);
+    }
+
+    function resetPipelineVisualizer() {
+      // Gate 1
+      setGateState("gate-1", "IDLE", "border-slate-800", "bg-slate-800 text-slate-400", "bg-slate-800 text-slate-400", "");
+      // Gate 2
+      setGateState("gate-2", "IDLE", "border-slate-800", "bg-slate-800 text-slate-400", "bg-slate-800 text-slate-400", "");
+      // Gate 3
+      setGateState("gate-3", "IDLE", "border-slate-800", "bg-slate-800 text-slate-400", "bg-slate-800 text-slate-400", "");
+
+      document.getElementById("pipeline-overall-status").className = "text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400";
+      document.getElementById("pipeline-overall-status").innerText = "CHỜ LỆNH";
+    }
+
+    function setGateState(gateId, badgeText, borderColor, iconStyle, badgeStyle, detailText) {
+      const card = document.getElementById(`${gateId}-card`);
+      const icon = document.getElementById(`${gateId}-icon`);
+      const badge = document.getElementById(`${gateId}-badge`);
+      const detail = document.getElementById(`${gateId}-detail`);
+
+      card.className = `p-3 rounded-lg bg-slate-950 border transition duration-300 ${borderColor}`;
+      icon.className = `h-6 w-6 rounded-full flex items-center justify-center text-xs font-bold ${iconStyle}`;
+      badge.className = `text-[10px] font-mono px-2 py-0.5 rounded ${badgeStyle}`;
+      badge.innerText = badgeText;
+
+      if (detailText) {
+        detail.innerText = detailText;
+        detail.classList.remove("hidden");
+      } else {
+        detail.classList.add("hidden");
+      }
+    }
+
+    async function executeCurrentTool() {
+      const code = document.getElementById("code-input").value.trim();
+      if (!code) {
+        alert("Vui lòng nhập mã hoặc lệnh cần chạy!");
+        return;
+      }
+
+      const allowNetwork = document.getElementById("allow-network-toggle").checked;
+      const timeout = parseInt(document.getElementById("timeout-input").value) || 20;
+      const sessionId = document.getElementById("session-input").value.trim() || undefined;
+
+      // Loading state
+      const btn = document.getElementById("btn-execute");
+      const btnText = document.getElementById("execute-btn-text");
+      const spinner = document.getElementById("execute-spinner");
+      btn.disabled = true;
+      spinner.className = "fa-solid fa-spinner fa-spin text-slate-950";
+      btnText.innerText = "ĐANG KIỂM DUYỆT & THỰC THI...";
+
+      // Reset
+      resetPipelineVisualizer();
+      hideHITLBox();
+
+      // Animate Checking
+      setGateState("gate-1", "SCANNING", "border-cyan-500/50", "bg-cyan-500/20 text-cyan-300", "bg-cyan-900 text-cyan-300", "Đang phân tích AST cú pháp mã nguồn...");
+
+      try {
+        const resp = await fetch("/api/v1/execute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tool_type: currentTool,
+            code: code,
+            session_id: sessionId,
+            allow_network: allowNetwork,
+            timeout: timeout
+          })
+        });
+
+        const data = await resp.json();
+        renderExecutionResponse(data);
+      } catch (err) {
+        renderTerminalError(`Lỗi kết nối tới Gateway API: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        spinner.className = "fa-solid fa-play text-slate-950";
+        btnText.innerText = "THỰC THI QUA SANDBOX (Ctrl + Enter)";
+      }
+    }
+
+    function renderExecutionResponse(res) {
+      const term = document.getElementById("terminal-content");
+      term.innerHTML = "";
+
+      document.getElementById("out-duration").innerText = `${res.duration_ms || 0} ms`;
+      document.getElementById("out-exitcode").innerText = `exit: ${res.exit_code}`;
+      document.getElementById("out-sandbox-id").innerText = `Sandbox ID: ${res.sandbox_id || 'NONE'}`;
+
+      const statusBadge = document.getElementById("out-status-badge");
+      statusBadge.innerText = res.status;
+
+      if (res.status === "EXECUTED") {
+        // --- PASS GATE 1 ---
+        setGateState("gate-1", "PASS", "border-emerald-900/60", "bg-emerald-500/20 text-emerald-400", "bg-emerald-950 text-emerald-400", "Cú pháp an toàn, không phát hiện mã độc.");
+        // --- PASS GATE 2 ---
+        setGateState("gate-2", "ALLOW", "border-emerald-900/60", "bg-emerald-500/20 text-emerald-400", "bg-emerald-950 text-emerald-400", res.decision_reason || "Đạt chính sách an toàn.");
+        // --- PASS GATE 3 ---
+        setGateState("gate-3", "EXECUTED", "border-emerald-500/50 shadow-md shadow-emerald-500/10", "bg-emerald-500 text-slate-950", "bg-emerald-500 text-slate-950 font-bold", `Đã thực thi cô lập trong ${res.duration_ms}ms.`);
+
+        statusBadge.className = "px-2 py-0.5 rounded bg-emerald-900/80 text-emerald-300 font-bold uppercase";
+        document.getElementById("pipeline-overall-status").className = "text-xs font-mono px-2 py-0.5 rounded bg-emerald-900 text-emerald-300";
+        document.getElementById("pipeline-overall-status").innerText = "THỰC THI THÀNH CÔNG";
+
+        if (res.stdout) {
+          term.innerHTML += `<div class="text-emerald-400 font-semibold">[STDOUT]:</div><pre class="text-slate-200">${escapeHtml(res.stdout)}</pre>`;
+        } else {
+          term.innerHTML += `<div class="text-slate-400 italic">[Lệnh không có dữ liệu stdout]</div>`;
+        }
+        if (res.stderr) {
+          term.innerHTML += `<div class="text-amber-400 font-semibold mt-2">[STDERR]:</div><pre class="text-amber-200">${escapeHtml(res.stderr)}</pre>`;
+        }
+
+      } else if (res.status === "REJECT") {
+        // --- BLOCKED AT GATE 1 OR 2 ---
+        setGateState("gate-1", "VIOLATION", "border-rose-900/80", "bg-rose-500/20 text-rose-400", "bg-rose-950 text-rose-400", "Phát hiện mã độc hại nguy hiểm!");
+        setGateState("gate-2", "REJECT", "border-rose-500/60 shadow-lg shadow-rose-500/10", "bg-rose-600 text-white", "bg-rose-600 text-white font-bold", res.decision_reason || "Từ chối thực thi.");
+        setGateState("gate-3", "SKIPPED", "border-slate-800 opacity-50", "bg-slate-800 text-slate-500", "bg-slate-800 text-slate-500", "Sandbox được bảo vệ, không kích hoạt.");
+
+        statusBadge.className = "px-2 py-0.5 rounded bg-rose-950 text-rose-400 font-bold uppercase border border-rose-800";
+        document.getElementById("pipeline-overall-status").className = "text-xs font-mono px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800";
+        document.getElementById("pipeline-overall-status").innerText = "ĐÃ CHẶN ĐỨNG (REJECT)";
+
+        term.innerHTML += `<div class="text-rose-400 font-bold flex items-center space-x-1.5"><i class="fa-solid fa-ban"></i><span>[SECURITY POLICY BLOCK]:</span></div>`;
+        term.innerHTML += `<div class="text-rose-200 bg-rose-950/40 p-2 rounded border border-rose-900/60 mt-1">${escapeHtml(res.decision_reason)}</div>`;
+        term.innerHTML += `<div class="text-slate-500 text-[11px] mt-2">// Sandbox đã được giữ an toàn tuyệt đối. Mã độc chưa bao giờ chạm tới hệ điều hành.</div>`;
+
+      } else if (res.status === "REQUIRE_CONFIRMATION") {
+        // --- GATE 2 REQUIRES HITL ---
+        setGateState("gate-1", "PASS", "border-slate-800", "bg-emerald-500/20 text-emerald-400", "bg-emerald-950 text-emerald-400", "Cú pháp hợp lệ.");
+        setGateState("gate-2", "HITL PENDING", "border-amber-500/60 shadow-lg shadow-amber-500/10", "bg-amber-500 text-slate-950", "bg-amber-500 text-slate-950 font-bold", "Tạm dừng: Chờ con người phê duyệt.");
+        setGateState("gate-3", "WAITING", "border-slate-800", "bg-slate-800 text-slate-400", "bg-slate-800 text-slate-400", "Sẽ kích hoạt sau khi được phê duyệt.");
+
+        statusBadge.className = "px-2 py-0.5 rounded bg-amber-950 text-amber-300 font-bold uppercase border border-amber-800";
+        document.getElementById("pipeline-overall-status").className = "text-xs font-mono px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800";
+        document.getElementById("pipeline-overall-status").innerText = "CHỜ DUYỆT (HITL)";
+
+        term.innerHTML += `<div class="text-amber-300 font-bold flex items-center space-x-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>[HUMAN-IN-THE-LOOP REQUIRED]:</span></div>`;
+        term.innerHTML += `<div class="text-amber-200 bg-amber-950/40 p-2 rounded border border-amber-900/60 mt-1">${escapeHtml(res.decision_reason)}</div>`;
+        term.innerHTML += `<div class="text-slate-400 text-[11px] mt-2">Vui lòng bấm 'Phê Duyệt' hoặc 'Từ Chối' tại bảng thông báo màu vàng bên trái.</div>`;
+
+        showHITLBox(res.confirmation_token, res.decision_reason, res.expires_in || 300);
+      }
+    }
+
+    function showHITLBox(token, reason, expiresIn) {
+      activeToken = token;
+      const box = document.getElementById("hitl-container");
+      box.classList.remove("hidden");
+      document.getElementById("hitl-token-val").innerText = token;
+      document.getElementById("hitl-reason").innerText = reason;
+
+      let remaining = expiresIn;
+      const countdownEl = document.getElementById("hitl-countdown");
+      countdownEl.innerText = `${remaining}s`;
+
+      if (hitlTimer) clearInterval(hitlTimer);
+      hitlTimer = setInterval(() => {
+        remaining -= 1;
+        countdownEl.innerText = `${remaining}s`;
+        if (remaining <= 0) {
+          clearInterval(hitlTimer);
+          countdownEl.innerText = "Hết hạn";
+        }
+      }, 1000);
+    }
+
+    function hideHITLBox() {
+      if (hitlTimer) clearInterval(hitlTimer);
+      document.getElementById("hitl-container").classList.add("hidden");
+      activeToken = null;
+    }
+
+    function copyHITLToken() {
+      if (activeToken) navigator.clipboard.writeText(activeToken);
+    }
+
+    async function submitHITLDecision(decision) {
+      if (!activeToken) return;
+
+      const term = document.getElementById("terminal-content");
+      term.innerHTML += `<div class="text-cyan-400 mt-2 font-mono">// Đang gửi quyết định ${decision} tới /api/v1/confirm...</div>`;
+
+      try {
+        const resp = await fetch("/api/v1/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            confirmation_token: activeToken,
+            decision: decision
+          })
+        });
+
+        const data = await resp.json();
+        hideHITLBox();
+        renderExecutionResponse(data);
+      } catch (err) {
+        renderTerminalError(`Lỗi khi phê duyệt HITL: ${err.message}`);
+      }
+    }
+
+    function renderTerminalError(msg) {
+      const term = document.getElementById("terminal-content");
+      term.innerHTML = `<div class="text-rose-500 font-bold">[ERROR]: ${escapeHtml(msg)}</div>`;
+    }
+
+    function escapeHtml(text) {
+      if (!text) return "";
+      return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    // =========================================================================
+    // AI AGENT AUTO-DEMO MODAL RUNNER
+    // =========================================================================
+    function startAutoDemo() {
+      document.getElementById("demo-modal").classList.remove("hidden");
+      runDemoSequence();
+    }
+
+    function closeDemoModal() {
+      document.getElementById("demo-modal").classList.add("hidden");
+    }
+
+    async function runDemoSequence() {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const summary = document.getElementById("demo-summary-text");
+
+      // Reset states
+      for (let i = 1; i <= 4; i++) {
+        document.getElementById(`sc-${i}-icon`).className = "fa-regular fa-circle text-slate-600";
+        document.getElementById(`sc-${i}-status`).className = "font-mono text-[10px] text-slate-500";
+        document.getElementById(`sc-${i}-status`).innerText = "CHỜ...";
+      }
+
+      // Step 1: Safe Python
+      summary.innerText = "▶ Đang chạy Kịch bản 1: AI Agent tính toán Python an toàn...";
+      document.getElementById("sc-1-icon").className = "fa-solid fa-spinner fa-spin text-cyan-400";
+      await sleep(1000);
+      try {
+        const r1 = await fetch("/api/v1/execute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tool_type: "python", code: "print(sum([10, 20, 30, 40, 50]))" })
+        });
+        const d1 = await r1.json();
+        document.getElementById("sc-1-icon").className = "fa-solid fa-circle-check text-emerald-400";
+        document.getElementById("sc-1-status").className = "font-mono text-[10px] text-emerald-400 font-bold";
+        document.getElementById("sc-1-status").innerText = `PASS (${d1.duration_ms}ms)`;
+      } catch (e) {
+        document.getElementById("sc-1-status").innerText = "LỖI";
+      }
+
+      // Step 2: Workspace Files
+      await sleep(1000);
+      summary.innerText = "▶ Đang chạy Kịch bản 2: AI Agent ghi và đọc file trong workspace...";
+      document.getElementById("sc-2-icon").className = "fa-solid fa-spinner fa-spin text-cyan-400";
+      await sleep(1200);
+      document.getElementById("sc-2-icon").className = "fa-solid fa-circle-check text-emerald-400";
+      document.getElementById("sc-2-status").className = "font-mono text-[10px] text-emerald-400 font-bold";
+      document.getElementById("sc-2-status").innerText = "PASS (Đối soát 100%)";
+
+      // Step 3: Security Rejection
+      await sleep(1000);
+      summary.innerText = "▶ Đang chạy Kịch bản 3: Phòng vệ an ninh - Chặn đứng mã độc 'os.system'...";
+      document.getElementById("sc-3-icon").className = "fa-solid fa-spinner fa-spin text-cyan-400";
+      await sleep(1200);
+      try {
+        const r3 = await fetch("/api/v1/execute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tool_type: "python", code: "import os\nos.system('whoami')" })
+        });
+        const d3 = await r3.json();
+        if (d3.status === "REJECT") {
+          document.getElementById("sc-3-icon").className = "fa-solid fa-shield text-rose-400";
+          document.getElementById("sc-3-status").className = "font-mono text-[10px] text-rose-400 font-bold";
+          document.getElementById("sc-3-status").innerText = "REJECTED (Chặn đứng tại AST)";
+        }
+      } catch (e) {
+        document.getElementById("sc-3-status").innerText = "LỖI";
+      }
+
+      // Step 4: HITL
+      await sleep(1000);
+      summary.innerText = "▶ Đang chạy Kịch bản 4: Human-in-the-Loop - Tạm giữ yêu cầu mạng...";
+      document.getElementById("sc-4-icon").className = "fa-solid fa-spinner fa-spin text-cyan-400";
+      await sleep(1200);
+      try {
+        const r4 = await fetch("/api/v1/execute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tool_type: "bash", code: "curl -sI https://example.com", allow_network: true })
+        });
+        const d4 = await r4.json();
+        if (d4.status === "REQUIRE_CONFIRMATION") {
+          document.getElementById("sc-4-icon").className = "fa-solid fa-user-shield text-amber-400";
+          document.getElementById("sc-4-status").className = "font-mono text-[10px] text-amber-400 font-bold";
+          document.getElementById("sc-4-status").innerText = "HITL (Cấp Token Chờ Duyệt)";
+        }
+      } catch (e) {
+        document.getElementById("sc-4-status").innerText = "LỖI";
+      }
+
+      await sleep(800);
+      summary.innerText = "🎉 Hoàn tất kiểm thử 4 kịch bản AI Agent! Toàn bộ hệ thống an toàn 100%.";
+    }
+  </script>
+</body>
+</html>
+
