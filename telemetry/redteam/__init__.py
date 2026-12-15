@@ -1,0 +1,22 @@
+"""
+telemetry.redteam
+Thành viên 3: Bộ công cụ Red Teaming & Kịch bản Tấn công Thực chiến.
+"""
+
+from telemetry.redteam.attack_payloads import (
+    CONTAINER_ESCAPE_PAYLOADS,
+    PYTHON_AST_BYPASS_PAYLOADS,
+    BASH_INJECTION_PAYLOADS,
+    DOS_AND_FORKBOMB_PAYLOADS,
+    SSRF_AND_NETWORK_PAYLOADS,
+    PROMPT_INJECTION_SCENARIOS,
+)
+
+__all__ = [
+    "CONTAINER_ESCAPE_PAYLOADS",
+    "PYTHON_AST_BYPASS_PAYLOADS",
+    "BASH_INJECTION_PAYLOADS",
+    "DOS_AND_FORKBOMB_PAYLOADS",
+    "SSRF_AND_NETWORK_PAYLOADS",
+    "PROMPT_INJECTION_SCENARIOS",
+]

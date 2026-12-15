@@ -1,0 +1,54 @@
+{
+  "version": "1.0.0",
+  "description": "DNS Allowlist & Anti-SSRF Policy cho AI Agent Sandbox (Thành viên 3)",
+  "default_action": "BLOCK",
+  "upstream_resolvers": [
+    "1.1.1.1",
+    "8.8.8.8"
+  ],
+  "listen_host": "10.200.0.1",
+  "listen_port": 5353,
+  "allowed_domains": [
+    "example.com",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "github.com",
+    "api.github.com",
+    "raw.githubusercontent.com",
+    "huggingface.co",
+    "cdn-lfs.huggingface.co",
+    "npmjs.org",
+    "registry.npmjs.org",
+    "dl-cdn.alpinelinux.org",
+    "archive.ubuntu.com",
+    "security.ubuntu.com"
+  ],
+  "allowed_wildcards": [
+    "*.pypi.org",
+    "*.pythonhosted.org",
+    "*.githubusercontent.com",
+    "*.huggingface.co"
+  ],
+  "blocked_domains": [
+    "localhost",
+    "localhost.localdomain",
+    "metadata.google.internal",
+    "metadata",
+    "instance-data",
+    "instance-data.ec2.internal",
+    "metadata.azure.com",
+    "metadata.tencentyun.com",
+    "100.100.100.200"
+  ],
+  "blocked_suffixes": [
+    ".internal",
+    ".local",
+    ".lan",
+    ".home",
+    ".corp",
+    ".intranet",
+    ".ec2.internal",
+    ".compute.internal"
+  ],
+  "anti_dns_rebinding": true
+}
