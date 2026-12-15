@@ -64,6 +64,7 @@ class TelemetryCollector:
         detector: Optional[ThreatDetector] = None,
         killswitch: Optional[AutoKillswitch] = None,
         auto_kill: bool = True,
+        auto_reset: bool = True,
     ):
         self.log_path = Path(log_path) if log_path else DEFAULT_AUDIT_LOG_PATH
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,10 +75,12 @@ class TelemetryCollector:
         self.detector = detector or ThreatDetector()
         self.killswitch = killswitch or AutoKillswitch(dry_run=False)
         self.auto_kill = auto_kill
+        self.auto_reset = auto_reset
 
-        # Ánh xạ PID / Cgroup -> sandbox_id (Hợp đồng 2)
+        # Ánh xạ PID / Cgroup / Workspace -> sandbox_id (Hợp đồng 2)
         self._pid_to_sandbox: Dict[int, str] = {}
         self._cgroup_to_sandbox: Dict[int, str] = {}
+        self._sandbox_workspaces: Dict[str, str] = {}
         self._subscribers: List[Callable[[Dict[str, Any]], None]] = []
 
         self._write_lock = threading.Lock()
@@ -104,13 +107,16 @@ class TelemetryCollector:
         pid: Optional[int] = None,
         cgroup_id: Optional[int] = None,
         cgroup_path: Optional[str] = None,
+        workspace_path: Optional[str] = None,
     ):
-        """Đăng ký định danh phiên Sandbox với PID hoặc Cgroup inode để gắn nhãn log chính xác."""
+        """Đăng ký định danh phiên Sandbox với PID, Cgroup inode và Workspace để gắn nhãn log & reset."""
         norm_id = sandbox_id if sandbox_id.startswith("sbx-") or sandbox_id.startswith("sbx_") else f"sbx-{sandbox_id}"
         if pid is not None:
             self._pid_to_sandbox[int(pid)] = norm_id
         if cgroup_id is not None:
             self._cgroup_to_sandbox[int(cgroup_id)] = norm_id
+        if workspace_path:
+            self._sandbox_workspaces[norm_id] = str(workspace_path)
         if cgroup_path:
             p = Path(cgroup_path)
             if p.exists():
@@ -119,6 +125,14 @@ class TelemetryCollector:
                     self._cgroup_to_sandbox[inode] = norm_id
                 except OSError:
                     pass
+
+    def unregister_sandbox(self, sandbox_id: str):
+        """Thu hồi toàn bộ ánh xạ PID / Cgroup / Workspace của phiên Sandbox đã kết thúc hoặc bị reset."""
+        norm_id = sandbox_id if sandbox_id.startswith("sbx-") or sandbox_id.startswith("sbx_") else f"sbx-{sandbox_id}"
+        self._pid_to_sandbox = {k: v for k, v in self._pid_to_sandbox.items() if v not in (sandbox_id, norm_id)}
+        self._cgroup_to_sandbox = {k: v for k, v in self._cgroup_to_sandbox.items() if v not in (sandbox_id, norm_id)}
+        self._sandbox_workspaces.pop(sandbox_id, None)
+        self._sandbox_workspaces.pop(norm_id, None)
 
     def subscribe(self, callback: Callable[[Dict[str, Any]], None]):
         """Đăng ký hàm callback nhận trực tiếp mỗi bản ghi Audit JSON ngay khi phát sinh."""
@@ -217,14 +231,26 @@ class TelemetryCollector:
 
         pid = int(raw_event["pid"]) if raw_event.get("pid") is not None else None
         kill_receipt = None
+        reset_receipt = None
 
-        # Kích hoạt Auto-Killswitch ngay lập tức nếu phát hiện hành vi đào tẩu / quét cổng
+        # Kích hoạt Auto-Killswitch (diệt cả cây tiến trình con) & Chuỗi Reset Sandbox ngay lập tức
         if self.auto_kill and verdict.get("trigger_killswitch"):
             kill_receipt = self.killswitch.terminate_sandbox(
                 pid=pid,
                 sandbox_id=sandbox_id,
                 reason=verdict["reason"],
             )
+            if self.auto_reset:
+                ws_path = self._sandbox_workspaces.get(sandbox_id)
+                reset_receipt = self.killswitch.reset_sandbox(
+                    sandbox_id=sandbox_id,
+                    pid=pid,
+                    workspace_path=ws_path,
+                    detector=self.detector,
+                    reason=verdict["reason"],
+                    already_killed_receipt=kill_receipt,
+                )
+                self.unregister_sandbox(sandbox_id)
 
         # Xây dựng bản ghi Audit Log tuân thủ nghiêm ngặt schema Hợp đồng 3 trong plan.md
         record: Dict[str, Any] = {
@@ -255,8 +281,15 @@ class TelemetryCollector:
             record["killswitch_triggered"] = True
             record["killswitch_receipt"] = {
                 "killed": kill_receipt["killed"],
+                "descendant_pids_killed": kill_receipt.get("descendant_pids_killed", []),
                 "methods": kill_receipt["methods"],
                 "reaction_time_ms": kill_receipt["reaction_time_ms"],
+            }
+        if reset_receipt is not None:
+            record["sandbox_reset"] = {
+                "reset_completed": reset_receipt["reset_completed"],
+                "sub_processes": reset_receipt["sub_processes"],
+                "total_reset_time_ms": reset_receipt["total_reset_time_ms"],
             }
 
         self._persist_and_publish(record)

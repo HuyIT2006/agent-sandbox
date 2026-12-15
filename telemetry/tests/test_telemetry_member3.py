@@ -202,6 +202,33 @@ class TestThreatDetectorAndCollector(unittest.TestCase):
             self.assertEqual(r2["alert_level"], "CRITICAL")
             self.assertTrue(r2["killswitch_triggered"])
 
+    def test_05_sandbox_reset_5_subprocesses_unit(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            cg_root = base / "cg"
+            ws_root = base / "ws"
+            (cg_root / "sbx_unit5").mkdir(parents=True)
+            (cg_root / "sbx_unit5" / "cgroup.kill").write_text("0")
+            (ws_root / "agent_sbx_unit5").mkdir(parents=True)
+            (ws_root / "agent_sbx_unit5" / "artifact.bin").write_bytes(b"malicious")
+
+            det = ThreatDetector(port_scan_threshold=5)
+            det.analyze({
+                "sandbox_id": "sbx-unit5",
+                "syscall": "sys_enter_connect",
+                "target_ip": "1.1.1.1",
+                "target_port": 80,
+            })
+
+            ks = AutoKillswitch(dry_run=False, cgroup_roots=[cg_root], workspace_roots=[ws_root])
+            res = ks.reset_sandbox(sandbox_id="sbx-unit5", detector=det)
+
+            self.assertTrue(res["reset_completed"])
+            self.assertEqual(len(res["sub_processes"]), 5)
+            self.assertTrue(res["sub_processes"][4]["detector_window_cleared"])
+            self.assertFalse((cg_root / "sbx_unit5").exists())
+            self.assertFalse((ws_root / "agent_sbx_unit5").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

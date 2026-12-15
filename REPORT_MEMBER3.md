@@ -16,8 +16,8 @@ Theo kế hoạch tại [`plan.md`](plan.md) (Mục 1.2, 2, 4 và 5), Thành vi�
 | **2** | Tường lửa Egress (`nftables` + `iptables` fallback): Chặn 100% SSRF, Private LAN, Cloud Metadata (`169.254.169.254`) | `telemetry/network/egress_firewall.nft`<br>`telemetry/network/net_controller.py` | ✅ Hoàn thành |
 | **3** | Tích hợp DNS Allowlist Proxy & Phòng chống tấn công DNS Rebinding (RFC 1035) | `telemetry/network/dns_proxy.py`<br>`telemetry/network/dns_allowlist.json` | ✅ Hoàn thành |
 | **4** | Triển khai eBPF Runtime Probe & Telemetry Collector xuất log JSONL + Unix Domain Socket (Hợp đồng 3) | `telemetry/ebpf/tracer.bt`<br>`telemetry/ebpf/collector.py` | ✅ Hoàn thành |
-| **5** | Cơ chế Phát hiện Đe dọa & Auto-Killswitch: Tự động gửi `SIGKILL` / `cgroup.kill` khi quét cổng hoặc vượt rào | `telemetry/ebpf/killswitch.py` | ✅ Hoàn thành |
-| **6** | Bộ công cụ Red Teaming (24 kịch bản thực chiến) & Báo cáo Đánh giá Bảo mật (Hợp đồng 4) | `telemetry/redteam/attack_payloads.py`<br>`telemetry/redteam/test_exploits.py`<br>`telemetry/tests/test_telemetry_member3.py`<br>`REPORT_MEMBER3.md` | ✅ Hoàn thành |
+| **5** | Cơ chế Phát hiện Đe dọa, Auto-Killswitch (diệt cây tiến trình con) & Chuỗi 5 tiến trình con Reset Sandbox | `telemetry/ebpf/killswitch.py` | ✅ Hoàn thành |
+| **6** | Bộ công cụ Red Teaming (26 kịch bản thực chiến) & Báo cáo Đánh giá Bảo mật (Hợp đồng 4) | `telemetry/redteam/attack_payloads.py`<br>`telemetry/redteam/test_exploits.py`<br>`telemetry/tests/test_telemetry_member3.py`<br>`REPORT_MEMBER3.md` | ✅ Hoàn thành |
 
 ---
 
@@ -112,12 +112,51 @@ flowchart LR
      }
      ```
 
-3. **Bộ Phát hiện Đe dọa & Auto-Killswitch (`killswitch.py`)**:
+3. **Bộ Phát hiện Đe dọa, Auto-Killswitch & Quy trình Reset Sandbox (`killswitch.py`)**:
    - **Phát hiện Quét Cổng (Sliding-Window Port Scan Detector)**: Lưu vết các cặp `(target_ip, target_port)` riêng biệt theo từng `sandbox_id` trên cửa sổ thời gian trượt (mặc định `8 cổng / 3.0 giây`). Ngay khi vượt ngưỡng, kích hoạt `PORT_SCAN_DETECTED` và tiêu diệt phiên.
    - **Phát hiện Đào tẩu (Breakout Detection)**: Kích hoạt ngay khi chạm vào tệp tối mật (`/etc/shadow`, `docker.sock`, `/proc/1/root`), chạy công cụ leo thang (`nsenter`, `chroot`, `mount`, `insmod`, `docker`, `gdb`), hoặc gọi syscall vượt rào.
-   - **Triệt tiêu Hai Tầng**:
-     1. Ghi `"1"` vào `/sys/fs/cgroup/agent_sandbox/sbx_<id>/cgroup.kill` để nhân Linux đóng băng và hủy nguyên tử toàn bộ cây tiến trình con (chống race-condition khi tiến trình đang fork nhanh).
-     2. Gửi `SIGKILL` tới toàn bộ Process Group (`os.killpg`) và `PID` mục tiêu (`os.kill`), tích hợp chốt an toàn `PROTECTED_PID_GUARD` đảm bảo không bao giờ chạm vào PID 1 hoặc tiến trình Gateway.
+   - **Quy trình Phòng thủ Chủ động & Reset Sandbox Đa Tiến trình con**: Ngay bên dưới sự kiện kích hoạt Killswitch, hệ thống tự động vận hành chuỗi tiến trình con để đảm bảo không sót bất kỳ tiến trình con tách nhóm (`setsid` / double-fork) hay tàn dư tệp độc hại nào:
+
+```mermaid
+flowchart TD
+    Trigger["🚨 Phát hiện Vi phạm CRITICAL\n(Breakout / Port Scan / Metadata SSRF)"]
+
+    subgraph DefenseStage ["A. QUY TRÌNH PHÒNG THỦ CHỦ ĐỘNG (AutoKillswitch.terminate_sandbox)"]
+        direction TB
+        Guard["🛡️ Chốt kiểm tra PROTECTED_PID_GUARD\n(Bảo vệ PID 1 & tiến trình Gateway)"]
+        ScanTree["🔍 Tiến trình con 1.1: Quét đệ quy cây tiến trình con\n(/proc/pid/task/*/children + PPID Map)"]
+        Freeze["❄️ Tiến trình con 1.2: Đóng băng toàn bộ nhánh (SIGSTOP)\nChặn đứng Fork-Race trước khi hủy"]
+        CgKill["⚡ Tiến trình con 1.3: Hủy nguyên tử Kernel Cgroup v2\n(Ghi '1' vào sbx_id/cgroup.kill)"]
+        KillTree["🗡️ Tiến trình con 1.4: Gửi SIGKILL từ dưới lên\n(Tiến trình Cháu -> Con detached -> Process Group -> Cha)"]
+
+        Guard --> ScanTree --> Freeze --> CgKill --> KillTree
+    end
+
+    subgraph ResetStage ["B. QUY TRÌNH RESET & KHÔI PHỤC SANDBOX (AutoKillswitch.reset_sandbox)"]
+        direction TB
+        StepNet["🌐 Tiến trình con 2 (teardown_network_ns)\nXóa Network Namespace, gỡ cặp veth & DNS Registry"]
+        StepCg["⚖️ Tiến trình con 3 (reclaim_cgroup)\nGiải phóng thư mục Cgroup v2 (sbx_id)"]
+        StepWs["🧹 Tiến trình con 4 (wipe_workspace_files)\nXóa sạch /tmp/agent_sbx_id & tệp mã độc rơi rớt"]
+        StepState["🔄 Tiến trình con 5 (reset_telemetry_state)\nXóa cửa sổ trượt ThreatDetector & bảng ánh xạ PID cũ"]
+        AuditOut["📜 Ghi biên bản JSONL & Phát Unix Socket\n(killswitch_receipt + sandbox_reset.sub_processes)"]
+        CleanReady["✅ Sandbox Sạch 100% — Sẵn sàng cấp phát phiên mới"]
+
+        StepNet --> StepCg --> StepWs --> StepState --> AuditOut --> CleanReady
+    end
+
+    Trigger --> Guard
+    KillTree --> StepNet
+```
+
+   - **Bảng đặc tả 5 tiến trình con của Pipeline Phòng thủ & Reset Sandbox**:
+
+| Thứ tự | Mã tiến trình con | Nhiệm vụ kỹ thuật chi tiết | Rủi ro được triệt tiêu |
+| :---: | :--- | :--- | :--- |
+| **1** | `kill_process_tree` | Đóng băng bằng `SIGSTOP`, kích hoạt `cgroup.kill = 1`, quét đệ quy `/proc` (hoặc Win32 `CreateToolhelp32Snapshot`) gửi `SIGKILL` từ các tiến trình cháu/con ngược lên tiến trình cha | Chống kỹ thuật Double-Fork / `setsid()` để lại backdoor chạy ngầm sau khi cha chết |
+| **2** | `teardown_network_ns` | Gọi `NetworkNamespaceController.teardown_namespace()` xóa `/var/run/netns/sandbox_<id>`, hủy cặp `veth`, xóa `/etc/netns/.../resolv.conf` và dọn Registry | Ngăn rò rỉ giao diện mạng ảo, giải phóng IP trên cầu `sbx_br0` |
+| **3** | `reclaim_cgroup` | Xác nhận `cgroup.procs` rỗng và thu hồi thư mục `/sys/fs/cgroup/agent_sandbox/sbx_<id>` | Tránh cạn kiệt hạn ngạch Cgroup kernel khi bị tấn công lặp lại |
+| **4** | `wipe_workspace_files` | Kiểm tra biên an toàn đường dẫn và xóa đệ quy `/tmp/agent_sbx_<id>` cùng workspace tạm | Xóa sạch script độc hại, payload stage-2 hoặc dữ liệu nhạy cảm trích xuất dở dang |
+| **5** | `reset_telemetry_state` | Gọi `detector.reset_sandbox_state()` và `collector.unregister_sandbox()`, xuất biên bản `sandbox_reset` vào JSONL | Ngăn nhiễu trạng thái sang phiên kế tiếp, đảm bảo tính sẵn sàng khởi tạo lại tức thì |
 
 ---
 
@@ -125,14 +164,14 @@ flowchart LR
 
 ### 3.1. Tổng hợp Kết quả Kiểm thử Tự động trên Nhân Linux (WSL2 Ubuntu Kernel 6.18)
 
-Toàn bộ **56 bài kiểm thử tự động** của dự án đã được thực thi và kiểm chứng trực tiếp trên nhân Linux thực tế:
+Toàn bộ **59 bài kiểm thử tự động** của dự án đã được thực thi và kiểm chứng trực tiếp trên nhân Linux thực tế:
 
 | Bộ Kiểm thử | Phạm vi Đánh giá | Số kịch bản | Kết quả |
 | :--- | :--- | :---: | :---: |
-| **`telemetry/redteam/test_exploits.py`** | Pentest toàn diện 6 nhóm tấn công trên cả 4 lớp phòng thủ (Escape, AST Bypass, Fork Bomb/DoS, SSRF/DNS Rebinding, Prompt Injection, eBPF Killswitch) | **24** | ✅ **24/24 PASS** |
-| **`telemetry/tests/test_telemetry_member3.py`** | Unit & Integration Tests chuyên sâu cho SSRF IP Obfuscation, UDP DNS Proxy Server, Cgroup Killswitch, JSONL Collector | **13** | ✅ **13/13 PASS** |
+| **`telemetry/redteam/test_exploits.py`** | Pentest toàn diện 6 nhóm tấn công trên cả 4 lớp phòng thủ (Escape, AST Bypass, Fork Bomb/DoS, SSRF/DNS Rebinding, Prompt Injection, eBPF Killswitch, Detached Child Tree & Reset Pipeline) | **26** | ✅ **26/26 PASS** |
+| **`telemetry/tests/test_telemetry_member3.py`** | Unit & Integration Tests chuyên sâu cho SSRF IP Obfuscation, UDP DNS Proxy Server, Cgroup Killswitch, 5-Step Sandbox Reset, JSONL Collector | **14** | ✅ **14/14 PASS** |
 | **`tests/test_core_sandbox.py`** *(TV1)* | Kiểm thử hồi quy Core Bubblewrap Namespaces, Seccomp-BPF (29 syscalls), Cgroups v2 & Cold Start | **19** | ✅ **19/19 PASS** |
-| **TỔNG CỘNG** | | **56** | ✅ **100% PASS** |
+| **TỔNG CỘNG** | | **59** | ✅ **100% PASS** |
 
 ### 3.2. Đánh giá Nghiệm thu Kỹ thuật (Đối chiếu Mục 5 `plan.md`)
 
@@ -173,11 +212,11 @@ Trong quá trình kiểm thử xâm nhập chéo trên mã nguồn của toàn n
 | [`telemetry/ebpf/__init__.py`](telemetry/ebpf/__init__.py) | Exports cho tầng eBPF Runtime Telemetry & Auto-Killswitch |
 | [`telemetry/ebpf/tracer.bt`](telemetry/ebpf/tracer.bt) | Chương trình eBPF `bpftrace` bắt `execve`, `connect` (`ntop` IP/Port), `openat` & escape syscalls ra JSONL |
 | [`telemetry/ebpf/collector.py`](telemetry/ebpf/collector.py) | `TelemetryCollector` chuẩn hóa log Hợp đồng 3, ghi JSONL tốc độ cao & phát qua Unix Domain Socket |
-| [`telemetry/ebpf/killswitch.py`](telemetry/ebpf/killswitch.py) | `ThreatDetector` (Sliding-window Port Scan + Breakout) & `AutoKillswitch` (`cgroup.kill` + `SIGKILL`) |
+| [`telemetry/ebpf/killswitch.py`](telemetry/ebpf/killswitch.py) | `ThreatDetector`, `AutoKillswitch` (quét đệ quy diệt cây tiến trình con) & chuỗi 5 tiến trình con `reset_sandbox()` |
 | [`telemetry/redteam/__init__.py`](telemetry/redteam/__init__.py) | Exports danh mục payload kiểm thử xâm nhập |
 | [`telemetry/redteam/attack_payloads.py`](telemetry/redteam/attack_payloads.py) | Kho 39+ payload tấn công phân loại theo Escape, AST Jailbreak, Bash Obfuscation, DoS, SSRF, Prompt Injection |
-| [`telemetry/redteam/test_exploits.py`](telemetry/redteam/test_exploits.py) | Bộ kiểm thử Red Teaming tự động 24 kịch bản xuyên suốt 4 tầng bảo vệ |
-| [`telemetry/tests/test_telemetry_member3.py`](telemetry/tests/test_telemetry_member3.py) | 13 bài Unit & Integration Tests kiểm thử chi tiết từng module của Thành viên 3 |
+| [`telemetry/redteam/test_exploits.py`](telemetry/redteam/test_exploits.py) | Bộ kiểm thử Red Teaming tự động 26 kịch bản xuyên suốt 4 tầng bảo vệ & Reset Sandbox |
+| [`telemetry/tests/test_telemetry_member3.py`](telemetry/tests/test_telemetry_member3.py) | 14 bài Unit & Integration Tests kiểm thử chi tiết từng module của Thành viên 3 |
 | [`REPORT_MEMBER3.md`](REPORT_MEMBER3.md) | Báo cáo kỹ thuật & Đánh giá Bảo mật tổng thể của Thành viên 3 |
 
 ---
