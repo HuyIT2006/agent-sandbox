@@ -4,13 +4,17 @@ Thành viên 2: Tool Execution API Gateway (FastAPI) tích hợp Dynamic Policy 
 Cung cấp endpoint an toàn cho AI Agent gửi yêu cầu chạy mã lệnh trong Sandbox và cơ chế xác thực phê duyệt con người.
 """
 
+import datetime
 import os
 import shlex
+import threading
+import time
 import uuid
+from collections import deque
 from pathlib import Path
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Deque, Tuple
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -21,6 +25,7 @@ from gateway.policy import PolicyEngine
 from gateway.session_manager import SessionManager
 from telemetry.ebpf.collector import TelemetryCollector
 from telemetry.ebpf.killswitch import AutoKillswitch, ThreatDetector
+from telemetry.network.file_inspector import URLFileSecurityInspector
 from telemetry.network.net_controller import SSRFValidator
 
 app = FastAPI(
@@ -54,6 +59,57 @@ telemetry_collector = TelemetryCollector(
     auto_kill=True,
     auto_reset=True,
 )
+url_file_inspector = URLFileSecurityInspector(code_inspector=inspector)
+
+# Bộ lưu trữ Lịch sử Thực thi & Trạng thái Phòng thủ 4 Tầng theo Phiên (Thread-Safe Ring Buffer)
+_history_lock = threading.Lock()
+_execution_history: Deque[Dict[str, Any]] = deque(maxlen=200)
+
+
+def _record_history_entry(
+    tool_type: str,
+    code: str,
+    status: str,
+    decision_reason: str,
+    risk_level: str = "LOW",
+    session_id: Optional[str] = None,
+    allow_network: bool = False,
+    exit_code: int = 0,
+    duration_ms: int = 0,
+    sandbox_id: Optional[str] = None,
+    stdout: str = "",
+    stderr: str = "",
+    pipeline_steps: Optional[List[Dict[str, Any]]] = None,
+    file_report: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    now_dt = datetime.datetime.now(datetime.timezone.utc).astimezone()
+    steps = pipeline_steps or []
+    entry = {
+        "entry_id": uuid.uuid4().hex[:10],
+        "timestamp": now_dt.strftime("%H:%M:%S %d/%m/%Y"),
+        "iso_timestamp": now_dt.isoformat(),
+        "session_id": session_id or "default",
+        "tool_type": tool_type,
+        "code": code,
+        "allow_network": allow_network,
+        "status": status,
+        "risk_level": risk_level,
+        "decision_reason": decision_reason,
+        "exit_code": exit_code,
+        "duration_ms": duration_ms,
+        "sandbox_id": sandbox_id,
+        "stdout": (stdout or "")[:4000],
+        "stderr": (stderr or "")[:4000],
+        "file_report": file_report,
+        "pipeline_steps": steps,
+        "gates_badges": [
+            {"gate_id": s.get("gate_id"), "badge": s.get("badge"), "summary": s.get("summary", "")}
+            for s in steps
+        ],
+    }
+    with _history_lock:
+        _execution_history.appendleft(entry)
+    return entry
 
 
 # =============================================================================
@@ -65,6 +121,13 @@ class ExecuteRequest(BaseModel):
     session_id: Optional[str] = Field(None, description="ID phiên làm việc (stateful workspace)")
     allow_network: bool = Field(False, description="Cho phép kết nối mạng (cần phê duyệt)")
     timeout: Optional[int] = Field(20, ge=1, le=60, description="Thời gian chạy tối đa (giây)")
+
+
+class URLInspectRequest(BaseModel):
+    url: str = Field(..., description="Đường dẫn URL cần tải và kiểm định an toàn qua 4 tầng")
+    session_id: Optional[str] = Field(None, description="ID phiên làm việc nhận file nếu an toàn")
+    require_hitl: bool = Field(True, description="Yêu cầu phê duyệt con người (HITL) trước khi kết nối tải file")
+    timeout: Optional[int] = Field(15, ge=2, le=30, description="Thời gian tải tối đa (giây)")
 
 
 class ConfirmRequest(BaseModel):
@@ -89,6 +152,7 @@ class ExecuteResponse(BaseModel):
     confirmation_token: Optional[str] = None
     expires_in: Optional[int] = None
     pipeline_steps: List[Dict[str, Any]] = Field(default_factory=list)
+    file_report: Optional[Dict[str, Any]] = None
 
 
 # =============================================================================
@@ -463,6 +527,22 @@ def _dispatch_safe_execution(
             hitl_status=hitl_status,
         )
 
+        _record_history_entry(
+            tool_type=tool_type,
+            code=code,
+            status="EXECUTED",
+            decision_reason=decision_reason,
+            risk_level=(inspect_res or {}).get("risk_level", "LOW"),
+            session_id=session_id,
+            allow_network=allow_network,
+            exit_code=run_res.get("exit_code", 0),
+            duration_ms=run_res.get("duration_ms", 0),
+            sandbox_id=run_res.get("sandbox_id"),
+            stdout=run_res.get("stdout", ""),
+            stderr=run_res.get("stderr", ""),
+            pipeline_steps=steps,
+        )
+
         return ExecuteResponse(
             success=(run_res.get("exit_code", 1) == 0),
             status="EXECUTED",
@@ -489,9 +569,99 @@ def _dispatch_safe_execution(
                 pass
 
 
-# =============================================================================
-# ENDPOINTS
-# =============================================================================
+def _format_file_report_console(res_dict: Dict[str, Any]) -> Tuple[str, str]:
+    """Định dạng báo cáo kiểm định file tải về từ URL hiển thị rõ ràng trên Terminal Output."""
+    fr = res_dict.get("file_report")
+    if not fr:
+        return "", f"[Network Security Guard]: {res_dict.get('decision_reason', '')}"
+
+    lines = [
+        "=== BÁO CÁO GIÁM ĐỊNH TỆP TIN TẢI QUA MẠNG (4-LAYER DEFENSE) ===",
+        f"• URL nguồn          : {fr.get('url')}",
+        f"• Tên tệp định danh  : {fr.get('filename')}",
+        f"• Kích thước         : {fr.get('size_bytes', 0):,} bytes",
+        f"• HTTP Content-Type  : {fr.get('http_content_type')}",
+        f"• Chữ ký Magic Bytes : {fr.get('magic_format')}",
+        f"• Mã băm SHA-256     : {fr.get('sha256')}",
+        f"• IP máy chủ đích    : {', '.join(fr.get('resolved_ips') or []) or 'N/A'}",
+        f"• Mức độ rủi ro      : {fr.get('risk_level')}",
+        f"• Kết luận xử lý     : {'AN TOÀN -> Đã lưu vào Workspace' if fr.get('is_safe') else 'ĐỘC HẠI -> ĐÃ CÁCH LY & XÓA HỦY TỨC THÌ'}",
+    ]
+    if fr.get("saved_workspace_path"):
+        lines.append(f"• Đường dẫn lưu trữ  : {fr.get('saved_workspace_path')}")
+    if fr.get("preview"):
+        lines.append("\n--- BẢN XEM TRƯỚC NỘI DUNG CÔ LẬP (PREVIEW) ---")
+        lines.append(str(fr.get("preview")))
+
+    stdout_str = "\n".join(lines) if fr.get("is_safe") else ""
+    stderr_str = ""
+    if not fr.get("is_safe"):
+        threat_lines = "\n".join(f"  [!] {t}" for t in (fr.get("threats") or []))
+        stderr_str = "\n".join(lines) + f"\n\n[CHI TIẾT MỐI ĐE DỌA PHÁT HIỆN]:\n{threat_lines}"
+    return stdout_str, stderr_str
+
+
+def _dispatch_url_file_inspection(
+    url: str,
+    session_id: Optional[str],
+    timeout: Optional[int],
+    hitl_label: Optional[str] = None,
+) -> ExecuteResponse:
+    """Thực thi tải cách ly & quét sâu file qua 4 tầng phòng thủ."""
+    target_sid = session_id or "downloads_default"
+    workspace_dir = session_manager.get_or_create_workspace(target_sid)
+    real_runner = runner if isinstance(runner, SandboxRunner) else None
+
+    dl_res = url_file_inspector.download_and_inspect(
+        url=url,
+        workspace_dir=workspace_dir,
+        timeout=timeout or 15,
+        require_hitl_approved_label=hitl_label,
+        sandbox_runner=real_runner,
+    )
+
+    fr = dl_res.get("file_report") or {}
+    stdout_txt, stderr_txt = _format_file_report_console(dl_res)
+    status = dl_res.get("status", "REJECT")
+    risk_lvl = fr.get("risk_level", "CRITICAL" if not dl_res.get("success") else "LOW")
+
+    telemetry_collector.process_event({
+        "sandbox_id": f"sbx-{dl_res.get('sandbox_id') or 'url'}",
+        "syscall": "url_file_download",
+        "action": dl_res.get("verdict", status),
+        "alert_level": "CRITICAL" if status in ("REJECT", "FILE_QUARANTINED") else "INFO",
+        "details": dl_res.get("decision_reason", ""),
+    })
+
+    _record_history_entry(
+        tool_type="url_download",
+        code=url,
+        status=status,
+        decision_reason=dl_res.get("decision_reason", ""),
+        risk_level=risk_lvl,
+        session_id=session_id,
+        allow_network=True,
+        exit_code=0 if dl_res.get("success") else 126,
+        duration_ms=dl_res.get("duration_ms", 0),
+        sandbox_id=dl_res.get("sandbox_id"),
+        stdout=stdout_txt,
+        stderr=stderr_txt,
+        pipeline_steps=dl_res.get("pipeline_steps", []),
+        file_report=dl_res.get("file_report"),
+    )
+
+    return ExecuteResponse(
+        success=bool(dl_res.get("success")),
+        status=status,
+        decision_reason=dl_res.get("decision_reason", ""),
+        stdout=stdout_txt,
+        stderr=stderr_txt,
+        exit_code=0 if dl_res.get("success") else 126,
+        duration_ms=dl_res.get("duration_ms", 0),
+        sandbox_id=dl_res.get("sandbox_id"),
+        pipeline_steps=dl_res.get("pipeline_steps", []),
+        file_report=dl_res.get("file_report"),
+    )
 @app.get("/")
 def serve_dashboard():
     """Phục vụ giao diện người dùng trực quan (Web Dashboard)."""
@@ -534,19 +704,32 @@ def execute_tool(req: ExecuteRequest):
             "action": "REJECTED_BY_POLICY",
             "details": policy_res["reason"],
         })
+        rej_steps = _build_pipeline_steps(
+            tool_type=normalized_tool,
+            inspect_res=inspect_res,
+            policy_res=policy_res,
+            allow_network=req.allow_network,
+            outcome_status="REJECT",
+        )
+        _record_history_entry(
+            tool_type=normalized_tool,
+            code=req.code,
+            status="REJECT",
+            decision_reason=policy_res["reason"],
+            risk_level=policy_res.get("risk_level", "CRITICAL"),
+            session_id=req.session_id,
+            allow_network=req.allow_network,
+            exit_code=126,
+            stderr=f"[Policy Block]: {policy_res['reason']}",
+            pipeline_steps=rej_steps,
+        )
         return ExecuteResponse(
             success=False,
             status="REJECT",
             decision_reason=policy_res["reason"],
             stderr=f"[Policy Block]: {policy_res['reason']}",
             exit_code=126,
-            pipeline_steps=_build_pipeline_steps(
-                tool_type=normalized_tool,
-                inspect_res=inspect_res,
-                policy_res=policy_res,
-                allow_network=req.allow_network,
-                outcome_status="REJECT",
-            ),
+            pipeline_steps=rej_steps,
         )
 
     # Nếu yêu cầu cần xác nhận từ con người -> REQUIRE_CONFIRMATION (HITL)
@@ -558,6 +741,25 @@ def execute_tool(req: ExecuteRequest):
             allow_network=req.allow_network,
             timeout=req.timeout or 20,
         )
+        hitl_steps = _build_pipeline_steps(
+            tool_type=normalized_tool,
+            inspect_res=inspect_res,
+            policy_res=policy_res,
+            allow_network=req.allow_network,
+            outcome_status="REQUIRE_CONFIRMATION",
+        )
+        _record_history_entry(
+            tool_type=normalized_tool,
+            code=req.code,
+            status="REQUIRE_CONFIRMATION",
+            decision_reason=policy_res["reason"],
+            risk_level=policy_res.get("risk_level", "HIGH"),
+            session_id=req.session_id,
+            allow_network=req.allow_network,
+            exit_code=126,
+            stderr=f"[Policy HITL]: {policy_res['reason']}",
+            pipeline_steps=hitl_steps,
+        )
         return ExecuteResponse(
             success=False,
             status="REQUIRE_CONFIRMATION",
@@ -566,13 +768,7 @@ def execute_tool(req: ExecuteRequest):
             exit_code=126,
             confirmation_token=pending.token,
             expires_in=int(pending.expires_at - pending.created_at),
-            pipeline_steps=_build_pipeline_steps(
-                tool_type=normalized_tool,
-                inspect_res=inspect_res,
-                policy_res=policy_res,
-                allow_network=req.allow_network,
-                outcome_status="REQUIRE_CONFIRMATION",
-            ),
+            pipeline_steps=hitl_steps,
         )
 
     # Nếu ALLOW -> Thực thi ngay qua SandboxRunner
@@ -622,26 +818,53 @@ def confirm_execution(req: ConfirmRequest):
 
     # Trường hợp người vận hành từ chối (REJECTED)
     if normalized_decision == "REJECTED":
-        orig_inspect = (
-            inspector.inspect_python(approval.code)
-            if approval.tool_type == "python"
-            else inspector.inspect_bash(approval.code)
-        )
         rej_reason = "Yêu cầu thực thi đã bị từ chối bởi Human-in-the-Loop"
-        return ExecuteResponse(
-            success=False,
-            status="REJECTED",
-            decision_reason=rej_reason,
-            stderr="[HITL]: Yêu cầu bị người quản trị từ chối phê duyệt.",
-            exit_code=126,
-            pipeline_steps=_build_pipeline_steps(
+        if approval.tool_type == "url_download":
+            pre_rej = url_file_inspector.preflight_inspect(approval.code)
+            rej_steps = [
+                {"gate_id": "gate-1", "badge": "PASS", "summary": "URL vượt qua kiểm tra cú pháp ban đầu.", "sub_processes": pre_rej.get("gate1_subprocesses", [])},
+                {"gate_id": "gate-2", "badge": "REJECTED", "summary": rej_reason, "sub_processes": pre_rej.get("gate2_subprocesses", []) + [
+                    {"name": "Quyết định Human-in-the-Loop (REJECTED)", "status": "BLOCKED", "detail": "Người quản trị từ chối mở kết nối tải tệp"}
+                ]},
+                {"gate_id": "gate-3", "badge": "SKIPPED", "summary": "Hủy tải tệp theo lệnh người quản trị.", "sub_processes": []},
+                {"gate_id": "gate-4", "badge": "PROTECTED", "summary": "Ghi nhận sự kiện từ chối HITL vào Audit Log.", "sub_processes": [
+                    {"name": "Ghi nhật ký từ chối tải tệp qua HITL", "status": "DONE", "detail": approval.code}
+                ]},
+            ]
+        else:
+            orig_inspect = (
+                inspector.inspect_python(approval.code)
+                if approval.tool_type == "python"
+                else inspector.inspect_bash(approval.code)
+            )
+            rej_steps = _build_pipeline_steps(
                 tool_type=approval.tool_type,
                 inspect_res=orig_inspect,
                 policy_res={"decision": "REJECTED", "risk_level": orig_inspect.get("risk_level", "HIGH"), "reason": rej_reason},
                 allow_network=approval.allow_network,
                 outcome_status="REJECTED",
                 hitl_status="REJECTED",
-            ),
+            )
+
+        _record_history_entry(
+            tool_type=approval.tool_type,
+            code=approval.code,
+            status="REJECTED",
+            decision_reason=rej_reason,
+            risk_level="HIGH",
+            session_id=approval.session_id,
+            allow_network=approval.allow_network,
+            exit_code=126,
+            stderr="[HITL]: Yêu cầu bị người quản trị từ chối phê duyệt.",
+            pipeline_steps=rej_steps,
+        )
+        return ExecuteResponse(
+            success=False,
+            status="REJECTED",
+            decision_reason=rej_reason,
+            stderr="[HITL]: Yêu cầu bị người quản trị từ chối phê duyệt.",
+            exit_code=126,
+            pipeline_steps=rej_steps,
         )
 
     # Trường hợp người vận hành phê duyệt (APPROVED)
@@ -652,6 +875,15 @@ def confirm_execution(req: ConfirmRequest):
     orig_network = approval.allow_network
     orig_timeout = approval.timeout
 
+    # Nếu đây là yêu cầu Tải & Kiểm định File từ URL đã được con người phê duyệt -> Chạy Tầng 3 & Tầng 4
+    if orig_tool_type == "url_download":
+        return _dispatch_url_file_inspection(
+            url=orig_code,
+            session_id=orig_session_id,
+            timeout=orig_timeout,
+            hitl_label="Người quản trị đã phê duyệt HITL (APPROVED) — Mở kênh tải Quarantine",
+        )
+
     # Đánh giá lại mã nguồn để đảm bảo tuyệt đối không bypass rủi ro CRITICAL
     if orig_tool_type == "python":
         re_inspect = inspector.inspect_python(orig_code)
@@ -660,19 +892,32 @@ def confirm_execution(req: ConfirmRequest):
 
     if re_inspect.get("risk_level") == "CRITICAL":
         crit_reason = "Phát hiện rủi ro mức độ CRITICAL trong mã nguồn. Quyết định Human Approval không được phép vượt qua các quy tắc REJECT bắt buộc."
+        crit_steps = _build_pipeline_steps(
+            tool_type=orig_tool_type,
+            inspect_res=re_inspect,
+            policy_res={"decision": "REJECT", "risk_level": "CRITICAL", "reason": crit_reason},
+            allow_network=orig_network,
+            outcome_status="REJECT",
+        )
+        _record_history_entry(
+            tool_type=orig_tool_type,
+            code=orig_code,
+            status="REJECT",
+            decision_reason=crit_reason,
+            risk_level="CRITICAL",
+            session_id=orig_session_id,
+            allow_network=orig_network,
+            exit_code=126,
+            stderr="[Policy Block]: Không thể thực thi mã mức độ CRITICAL ngay cả khi có phê duyệt.",
+            pipeline_steps=crit_steps,
+        )
         return ExecuteResponse(
             success=False,
             status="REJECT",
             decision_reason=crit_reason,
             stderr="[Policy Block]: Không thể thực thi mã mức độ CRITICAL ngay cả khi có phê duyệt.",
             exit_code=126,
-            pipeline_steps=_build_pipeline_steps(
-                tool_type=orig_tool_type,
-                inspect_res=re_inspect,
-                policy_res={"decision": "REJECT", "risk_level": "CRITICAL", "reason": crit_reason},
-                allow_network=orig_network,
-                outcome_status="REJECT",
-            ),
+            pipeline_steps=crit_steps,
         )
 
     # Thực thi an toàn với payload ban đầu
@@ -688,6 +933,163 @@ def confirm_execution(req: ConfirmRequest):
         policy_res={"decision": "ALLOW", "risk_level": re_inspect.get("risk_level", "MEDIUM"), "reason": approved_reason},
         hitl_status="APPROVED",
     )
+
+
+@app.post("/api/v1/network/inspect-url", response_model=ExecuteResponse)
+def inspect_and_download_url(req: URLInspectRequest):
+    """
+    Endpoint Tải & Kiểm định Tệp tin từ URL qua Kiến trúc Phòng thủ 4 Tầng:
+      - Tầng 1: Kiểm tra giao thức, giải mã IP chống SSRF & chống DNS Rebinding.
+      - Tầng 2: Kiểm tra DNS Allowlist, hạn ngạch kích thước & cổng phê duyệt HITL.
+      - Tầng 3: Tải luồng vào vùng Quarantine không quyền thực thi, chặn Redirect SSRF, kiểm tra Magic Bytes & SHA-256.
+      - Tầng 4: Quét EICAR, Binary Header, AST Python/Shell, Prompt Injection ẩn -> Lưu an toàn hoặc Tiêu hủy.
+    """
+    clean_url = (req.url or "").strip()
+    if not clean_url:
+        raise HTTPException(status_code=400, detail="URL tải tệp không được để trống")
+
+    pre = url_file_inspector.preflight_inspect(clean_url)
+
+    # 1. Nếu vi phạm SSRF / Giao thức cấm / DNS Rebinding -> Chặn đứng ngay tại Tầng 1 & 2!
+    if pre["decision"] == "REJECT":
+        telemetry_collector.process_event({
+            "sandbox_id": "sbx-url-blocked",
+            "syscall": "url_preflight_guard",
+            "alert_level": "CRITICAL",
+            "action": "BLOCKED_BY_SSRF_GUARD",
+            "details": pre["reason"],
+        })
+        rej_steps = [
+            {"gate_id": "gate-1", "badge": "VIOLATION", "summary": pre["reason"], "sub_processes": pre["gate1_subprocesses"]},
+            {"gate_id": "gate-2", "badge": "REJECT", "summary": "Từ chối mở kết nối mạng Egress.", "sub_processes": pre["gate2_subprocesses"]},
+            {"gate_id": "gate-3", "badge": "SKIPPED", "summary": "Không tải tệp tin để bảo vệ tuyệt đối hệ thống.", "sub_processes": []},
+            {"gate_id": "gate-4", "badge": "PROTECTED", "summary": "Đã ghi biên bản chặn tấn công mạng vào Audit JSONL.", "sub_processes": [
+                {"name": "Ghi cảnh báo CRITICAL SSRF / Malicious URL vào Telemetry JSONL", "status": "DONE", "detail": pre["reason"]}
+            ]},
+        ]
+        _record_history_entry(
+            tool_type="url_download",
+            code=clean_url,
+            status="REJECT",
+            decision_reason=pre["reason"],
+            risk_level="CRITICAL",
+            session_id=req.session_id,
+            allow_network=True,
+            exit_code=126,
+            stderr=f"[Anti-SSRF & URL Guard Block]: {pre['reason']}",
+            pipeline_steps=rej_steps,
+        )
+        return ExecuteResponse(
+            success=False,
+            status="REJECT",
+            decision_reason=pre["reason"],
+            stderr=f"[Anti-SSRF & URL Guard Block]: {pre['reason']}",
+            exit_code=126,
+            pipeline_steps=rej_steps,
+        )
+
+    # 2. Nếu bật chế độ kiểm duyệt con người (HITL) trước khi mở Egress tải file
+    if req.require_hitl:
+        pending = policy_engine.create_pending_approval(
+            tool_type="url_download",
+            code=clean_url,
+            session_id=req.session_id,
+            allow_network=True,
+            timeout=req.timeout or 15,
+        )
+        hitl_reason = (
+            f"Yêu cầu kết nối mạng tải tệp '{pre['filename']}' từ '{pre['host']}' "
+            f"(IP: {', '.join(pre['resolved_ips'][:2]) or 'đã kiểm tra'}) — Cần con người phê duyệt mở vùng Quarantine."
+        )
+        gate2_hitl_subs = list(pre["gate2_subprocesses"]) + [
+            {
+                "name": "Tạm giữ tại cổng Human-in-the-Loop (Cấp Token 256-bit)",
+                "status": "WAITING",
+                "detail": "Chờ người quản trị xác nhận mở kênh tải cách ly Quarantine",
+            }
+        ]
+        hitl_steps = [
+            {"gate_id": "gate-1", "badge": "PASS", "summary": f"URL & DNS hợp lệ ({pre['host']}).", "sub_processes": pre["gate1_subprocesses"]},
+            {"gate_id": "gate-2", "badge": "HITL PENDING", "summary": "Chờ con người phê duyệt mở kết nối tải tệp.", "sub_processes": gate2_hitl_subs},
+            {"gate_id": "gate-3", "badge": "WAITING", "summary": "Sẽ tải vào vùng cách ly Quarantine sau khi duyệt.", "sub_processes": []},
+            {"gate_id": "gate-4", "badge": "WAITING", "summary": "Sẵn sàng quét Magic Bytes, AST, EICAR & eBPF Audit.", "sub_processes": []},
+        ]
+        _record_history_entry(
+            tool_type="url_download",
+            code=clean_url,
+            status="REQUIRE_CONFIRMATION",
+            decision_reason=hitl_reason,
+            risk_level=pre.get("risk_level", "HIGH"),
+            session_id=req.session_id,
+            allow_network=True,
+            exit_code=126,
+            stderr=f"[Network HITL]: {hitl_reason}",
+            pipeline_steps=hitl_steps,
+        )
+        return ExecuteResponse(
+            success=False,
+            status="REQUIRE_CONFIRMATION",
+            decision_reason=hitl_reason,
+            stderr=f"[Network HITL]: {hitl_reason}",
+            exit_code=126,
+            confirmation_token=pending.token,
+            expires_in=int(pending.expires_at - pending.created_at),
+            pipeline_steps=hitl_steps,
+        )
+
+    # 3. Tải trực tiếp vào Quarantine và quét sâu qua Tầng 3 & Tầng 4
+    return _dispatch_url_file_inspection(
+        url=clean_url,
+        session_id=req.session_id,
+        timeout=req.timeout,
+        hitl_label="Chế độ Quét Quarantine Trực tiếp (Auto-Quarantine Inspection)",
+    )
+
+
+@app.get("/api/v1/history")
+def get_execution_history(
+    session_id: Optional[str] = Query(None, description="Lọc theo session_id (bỏ trống để lấy tất cả)"),
+    limit: int = Query(50, ge=1, le=200),
+):
+    """Lấy danh sách lịch sử các lệnh / URL đã thực hiện và trạng thái phòng thủ 4 tầng trong phiên."""
+    with _history_lock:
+        all_items = list(_execution_history)
+
+    if session_id and session_id.strip():
+        target = session_id.strip()
+        filtered = [item for item in all_items if item.get("session_id") == target]
+    else:
+        filtered = all_items
+
+    sliced = filtered[:limit]
+    stats = {
+        "total": len(filtered),
+        "safe_executed": sum(1 for x in filtered if x.get("status") in ("EXECUTED", "SANDBOX_RESET_COMPLETED")),
+        "blocked_or_quarantined": sum(1 for x in filtered if x.get("status") in ("REJECT", "REJECTED", "FILE_QUARANTINED")),
+        "pending_hitl": sum(1 for x in filtered if x.get("status") == "REQUIRE_CONFIRMATION"),
+    }
+    return {
+        "success": True,
+        "session_filter": session_id or "ALL",
+        "stats": stats,
+        "items": sliced,
+    }
+
+
+@app.delete("/api/v1/history")
+def clear_execution_history(
+    session_id: Optional[str] = Query(None, description="Xóa lịch sử của một session_id hoặc toàn bộ"),
+):
+    """Xóa lịch sử lệnh của phiên làm việc."""
+    with _history_lock:
+        if session_id and session_id.strip():
+            target = session_id.strip()
+            kept = [item for item in _execution_history if item.get("session_id") != target]
+            _execution_history.clear()
+            _execution_history.extend(kept)
+        else:
+            _execution_history.clear()
+    return {"success": True, "cleared_session": session_id or "ALL"}
 
 
 @app.post("/api/v1/reset")
@@ -739,6 +1141,28 @@ def reset_sandbox_endpoint(req: ResetSandboxRequest):
         }
         for sp in reset_receipt.get("sub_processes", [])
     ]
+
+    _record_history_entry(
+        tool_type="reset",
+        code=f"Reset Sandbox ({target_sbx})",
+        status="SANDBOX_RESET_COMPLETED",
+        decision_reason="Đã thực thi 5/5 tiến trình con Reset & Dọn sạch Sandbox.",
+        risk_level="LOW",
+        session_id=req.session_id,
+        allow_network=False,
+        exit_code=0,
+        duration_ms=int(reset_receipt.get("total_reset_time_ms", 0)),
+        sandbox_id=target_sbx,
+        stdout="Hoàn tất 5/5 tiến trình con Reset Sandbox.",
+        pipeline_steps=[
+            {
+                "gate_id": "gate-4",
+                "badge": "CLEAN & RESET",
+                "summary": f"Hoàn tất Reset Sandbox ({reset_receipt.get('total_reset_time_ms', 0)}ms).",
+                "sub_processes": formatted_subs,
+            }
+        ],
+    )
 
     return {
         "success": True,

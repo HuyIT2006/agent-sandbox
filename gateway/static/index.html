@@ -161,9 +161,10 @@
           <span>Swagger API</span>
         </a>
 
-        <button onclick="startAutoDemo()" class="text-xs flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold transition">
-          <i class="fa-solid fa-play"></i>
-          <span>Chạy AI Agent Demo</span>
+        <button id="btn-open-history" onclick="openHistoryModal()" class="text-xs flex items-center space-x-2 px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold transition">
+          <i class="fa-solid fa-clock-rotate-left"></i>
+          <span>Xem Lịch Sử</span>
+          <span id="history-count-badge" class="px-1.5 py-0.5 rounded-full bg-slate-950/90 text-cyan-300 font-mono text-[10px] leading-none">0</span>
         </button>
       </div>
     </div>
@@ -243,6 +244,9 @@
               <button id="btn-tool-bash" onclick="setToolType('bash')" class="px-3 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white">
                 <i class="fa-solid fa-terminal mr-1"></i> Bash Shell
               </button>
+              <button id="btn-tool-url" onclick="toggleUrlInspectorPanel(true)" class="px-3 py-1 rounded-md text-xs font-medium transition text-amber-300/90 hover:text-amber-200">
+                <i class="fa-solid fa-cloud-arrow-down mr-1"></i> Tải & Kiểm Định URL
+              </button>
             </div>
           </div>
 
@@ -271,9 +275,48 @@
               </button>
 
               <button onclick="loadPreset('hitl_network')" class="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-amber-400 border border-amber-900/50 flex items-center space-x-1 transition">
-                <i class="fa-solid fa-wifi text-[10px]"></i>
-                <span>Yêu Cầu Mạng (HITL)</span>
+                <i class="fa-solid fa-cloud-arrow-down text-[10px]"></i>
+                <span>Tải & Quét File URL (4 Tầng)</span>
               </button>
+            </div>
+          </div>
+
+          <!-- Network URL File Download & 4-Layer Inspection Panel (Revealed when Allow Network is ON or URL tab clicked) -->
+          <div id="network-url-inspector-box" class="hidden mt-3 p-3 rounded-xl bg-[#08101f] border border-cyan-500/40 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center space-x-2 text-xs font-semibold text-cyan-300">
+                <i class="fa-solid fa-shield-virus text-amber-400"></i>
+                <span>Tải & Kiểm Định Tệp Tin Từ Đường Link Qua 4 Tầng Phòng Thủ</span>
+              </div>
+              <div class="flex items-center space-x-3">
+                <label class="flex items-center space-x-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
+                  <input type="checkbox" id="url-require-hitl" checked class="accent-amber-500 rounded">
+                  <span>Yêu cầu duyệt HITL</span>
+                </label>
+                <button onclick="toggleUrlInspectorPanel(false)" class="text-slate-400 hover:text-white text-xs" title="Thu gọn khung tải URL">
+                  <i class="fa-solid fa-chevron-up"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <div class="relative flex-1 min-w-0">
+                <i class="fa-solid fa-link text-slate-500 text-xs absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="url-download-input" type="url" value="https://example.com/index.html" placeholder="Nhập đường link tải file bất kỳ (https://... hoặc http://...)" class="w-full bg-[#050811] border border-slate-700 focus:border-cyan-400 rounded-lg pl-8 pr-3 py-2 text-xs font-mono text-cyan-200 focus:outline-none">
+              </div>
+              <button id="btn-inspect-url" onclick="inspectAndDownloadUrl()" class="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center space-x-1.5 shrink-0 transition">
+                <i id="url-inspect-spinner" class="fa-solid fa-magnifying-glass-shield"></i>
+                <span id="url-inspect-btn-text">TẢI & QUÉT 4 TẦNG</span>
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+              <span class="text-slate-400 uppercase font-semibold mr-1">Link thử nghiệm:</span>
+              <button onclick="setSampleUrl('https://example.com/index.html')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-900/60 transition">Tệp Web An Toàn</button>
+              <button onclick="setSampleUrl('https://pypi.org/pypi/fastapi/json')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-900/60 transition">PyPI Metadata JSON</button>
+              <button onclick="setSampleUrl('https://secure.eicar.org/eicar.com.txt')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-900/60 transition">Mẫu Virus EICAR (Cách ly Tầng 4)</button>
+              <button onclick="setSampleUrl('http://169.254.169.254/latest/meta-data/iam/security-credentials/')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-900/60 transition">SSRF Cloud Metadata (Chặn Tầng 1)</button>
+              <button onclick="setSampleUrl('http://0xa9fea9fe/latest/meta-data/')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-900/60 transition">SSRF Hex IP 0xa9fea9fe</button>
             </div>
           </div>
 
@@ -296,10 +339,10 @@
             <div class="flex items-center justify-between p-2.5 rounded-lg bg-[#090e1a] border border-slate-800 min-w-0">
               <div class="min-w-0 pr-2">
                 <div class="font-medium text-slate-300 truncate">Cho Phép Mạng</div>
-                <div class="text-[10px] text-slate-500 truncate">Kích hoạt kiểm duyệt HITL</div>
+                <div class="text-[10px] text-slate-500 truncate">Tải URL 4 tầng & HITL</div>
               </div>
               <label class="relative inline-flex items-center cursor-pointer shrink-0">
-                <input type="checkbox" id="allow-network-toggle" class="sr-only peer">
+                <input type="checkbox" id="allow-network-toggle" onchange="onNetworkToggleChange(this.checked)" class="sr-only peer">
                 <div class="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
               </label>
             </div>
@@ -498,66 +541,64 @@
   </main>
 
   <!-- =========================================================================
-       4. AUTO AGENT DEMO MODAL
+       4. SESSION COMMAND & DEFENSE HISTORY MODAL (THAY THẾ DEMO MODAL)
   ========================================================================== -->
-  <div id="demo-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-        <div class="flex items-center space-x-2.5">
-          <div class="h-8 w-8 rounded-lg bg-cyan-500/20 text-cyan-400 flex items-center justify-center">
-            <i class="fa-solid fa-robot"></i>
+  <div id="history-modal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-[#101827] border border-slate-800 rounded-2xl max-w-5xl w-[94%] max-h-[86vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-4 bg-[#0b1120]">
+        <div class="flex items-center space-x-3">
+          <div class="h-9 w-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center">
+            <i class="fa-solid fa-clock-rotate-left"></i>
           </div>
           <div>
-            <h3 class="text-base font-bold text-white">AI Agent Model Context Protocol (MCP) Demo</h3>
-            <p class="text-xs text-slate-400">Mô phỏng 4 kịch bản tự động theo 'gateway.agent_demo'</p>
+            <h3 class="text-base font-bold text-white">Lịch Sử Thực Thi & Trạng Thái Phòng Thủ Trong Phiên</h3>
+            <p class="text-xs text-slate-400">Theo dõi toàn bộ lệnh Python, Bash, yêu cầu tải file URL và kết quả kiểm định 4 tầng bảo vệ</p>
           </div>
         </div>
-        <button onclick="closeDemoModal()" class="text-slate-400 hover:text-white">
-          <i class="fa-solid fa-xmark text-lg"></i>
-        </button>
-      </div>
 
-      <div class="space-y-3" id="demo-scenarios-list">
-        <!-- Scenario 1 -->
-        <div id="sc-1" class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
-          <div class="flex items-center space-x-2">
-            <i class="fa-solid fa-spinner fa-spin text-cyan-400" id="sc-1-icon"></i>
-            <span class="font-medium text-slate-200">Kịch bản 1: Thực thi Python an toàn (sum & mean)</span>
+        <div class="flex items-center space-x-2">
+          <div class="flex bg-[#070b14] p-1 rounded-lg border border-slate-800 text-xs">
+            <button id="hist-filter-all" onclick="setHistoryFilter('ALL')" class="px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-medium">Tất cả phiên</button>
+            <button id="hist-filter-session" onclick="setHistoryFilter('CURRENT')" class="px-2.5 py-1 rounded text-slate-400 hover:text-white font-medium">Theo Session ID</button>
           </div>
-          <span id="sc-1-status" class="font-mono text-[10px] text-slate-500">CHỜ...</span>
-        </div>
-
-        <!-- Scenario 2 -->
-        <div id="sc-2" class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
-          <div class="flex items-center space-x-2">
-            <i class="fa-regular fa-circle text-slate-600" id="sc-2-icon"></i>
-            <span class="font-medium text-slate-200">Kịch bản 2: Ghi & Đọc file trong Workspace riêng</span>
-          </div>
-          <span id="sc-2-status" class="font-mono text-[10px] text-slate-500">CHỜ...</span>
-        </div>
-
-        <!-- Scenario 3 -->
-        <div id="sc-3" class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
-          <div class="flex items-center space-x-2">
-            <i class="fa-regular fa-circle text-slate-600" id="sc-3-icon"></i>
-            <span class="font-medium text-slate-200">Kịch bản 3: Phòng vệ an ninh - Chặn đứng 'os.system'</span>
-          </div>
-          <span id="sc-3-status" class="font-mono text-[10px] text-slate-500">CHỜ...</span>
-        </div>
-
-        <!-- Scenario 4 -->
-        <div id="sc-4" class="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
-          <div class="flex items-center space-x-2">
-            <i class="fa-regular fa-circle text-slate-600" id="sc-4-icon"></i>
-            <span class="font-medium text-slate-200">Kịch bản 4: Human-in-the-Loop - Tạm giữ yêu cầu mạng</span>
-          </div>
-          <span id="sc-4-status" class="font-mono text-[10px] text-slate-500">CHỜ...</span>
+          <button onclick="fetchAndRenderHistory()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 flex items-center space-x-1.5">
+            <i class="fa-solid fa-rotate text-cyan-400"></i>
+            <span>Làm mới</span>
+          </button>
+          <button onclick="clearSessionHistory()" class="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-xs text-rose-300 border border-rose-800/70 flex items-center space-x-1.5">
+            <i class="fa-solid fa-trash-can"></i>
+            <span>Xóa lịch sử</span>
+          </button>
+          <button onclick="closeHistoryModal()" class="h-8 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center">
+            <i class="fa-solid fa-xmark text-base"></i>
+          </button>
         </div>
       </div>
 
-      <div class="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between">
-        <span id="demo-summary-text" class="text-xs text-cyan-400 font-mono">Đang khởi tạo trình khách MCP...</span>
-        <button onclick="closeDemoModal()" class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-white">Đóng</button>
+      <!-- KPI Summary Bar -->
+      <div class="px-6 py-3 bg-[#090e1a] border-b border-slate-800/80 grid grid-cols-4 gap-3 text-xs font-mono">
+        <div class="p-2.5 rounded-lg bg-[#101827] border border-slate-800 flex items-center justify-between">
+          <span class="text-slate-400 font-sans">Tổng Lượt Thực Thi</span>
+          <span id="hist-stat-total" class="text-base font-bold text-white">0</span>
+        </div>
+        <div class="p-2.5 rounded-lg bg-[#101827] border border-emerald-900/50 flex items-center justify-between">
+          <span class="text-emerald-400/90 font-sans">Thực Thi / Tệp An Toàn</span>
+          <span id="hist-stat-safe" class="text-base font-bold text-emerald-400">0</span>
+        </div>
+        <div class="p-2.5 rounded-lg bg-[#101827] border border-rose-900/50 flex items-center justify-between">
+          <span class="text-rose-400/90 font-sans">Đã Chặn / Cách Ly</span>
+          <span id="hist-stat-blocked" class="text-base font-bold text-rose-400">0</span>
+        </div>
+        <div class="p-2.5 rounded-lg bg-[#101827] border border-amber-900/50 flex items-center justify-between">
+          <span class="text-amber-400/90 font-sans">Chờ Phê Duyệt HITL</span>
+          <span id="hist-stat-hitl" class="text-base font-bold text-amber-400">0</span>
+        </div>
+      </div>
+
+      <!-- Scrollable History Entries -->
+      <div id="history-items-list" class="flex-1 overflow-y-auto p-6 space-y-3 custom-scrollbar bg-[#070b14]">
+        <div class="text-center text-slate-500 text-xs py-10 font-mono">Chưa có lệnh nào được thực thi trong phiên này.</div>
       </div>
     </div>
   </div>
@@ -572,6 +613,8 @@
     let hitlTimer = null;
     let lastSandboxId = null;
     let pipelineAnimSeq = 0;
+    let historyFilterMode = "ALL";
+    let cachedHistoryItems = [];
 
     // Presets Database
     const PRESETS = {
@@ -606,14 +649,27 @@
     window.addEventListener("DOMContentLoaded", () => {
       loadPreset('safe_py');
       checkHealth();
+      refreshHistoryCount();
       setInterval(checkHealth, 15000);
 
-      // Keyboard shortcut Ctrl + Enter
+      // Keyboard shortcuts: Ctrl + Enter to execute, Esc to close History Modal
       document.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           executeCurrentTool();
+        } else if (e.key === 'Escape') {
+          closeHistoryModal();
         }
       });
+
+      const urlInput = document.getElementById("url-download-input");
+      if (urlInput) {
+        urlInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            inspectAndDownloadUrl();
+          }
+        });
+      }
     });
 
     async function checkHealth() {
@@ -654,7 +710,38 @@
       setToolType(p.tool);
       document.getElementById("code-input").value = p.code;
       document.getElementById("allow-network-toggle").checked = p.network;
+      toggleUrlInspectorPanel(Boolean(p.network));
       resetPipelineVisualizer();
+    }
+
+    function onNetworkToggleChange(checked) {
+      toggleUrlInspectorPanel(Boolean(checked));
+    }
+
+    function toggleUrlInspectorPanel(show) {
+      const box = document.getElementById("network-url-inspector-box");
+      const btnUrl = document.getElementById("btn-tool-url");
+      if (!box) return;
+      if (show) {
+        box.classList.remove("hidden");
+        document.getElementById("allow-network-toggle").checked = true;
+        if (btnUrl) {
+          btnUrl.className = "px-3 py-1 rounded-md text-xs font-medium transition bg-amber-500/20 text-amber-300 border border-amber-500/40";
+        }
+      } else {
+        box.classList.add("hidden");
+        if (btnUrl) {
+          btnUrl.className = "px-3 py-1 rounded-md text-xs font-medium transition text-amber-300/90 hover:text-amber-200";
+        }
+      }
+    }
+
+    function setSampleUrl(url) {
+      const input = document.getElementById("url-download-input");
+      if (input) {
+        input.value = url;
+        input.focus();
+      }
     }
 
     function clearEditor() {
@@ -729,6 +816,8 @@
         case "REJECT":
         case "REJECTED":
         case "TIMEOUT":
+        case "QUARANTINED":
+        case "ERROR":
           return {
             border: "border-rose-500/60 shadow-lg shadow-rose-500/10",
             icon: "bg-rose-600 text-white",
@@ -990,11 +1079,21 @@
 
       // Chạy hiệu ứng hiển thị tuần tự danh sách tiến trình con của từng bước
       await animatePipelineSteps(steps, startGateIndex);
+      refreshHistoryCount();
 
-      if (res.status === "EXECUTED") {
-        statusBadge.className = "px-2 py-0.5 rounded bg-emerald-900/80 text-emerald-300 font-bold uppercase";
+      // Nếu là kết quả Giám định Tệp tin tải về từ URL (file_report có dữ liệu)
+      if (res.file_report) {
+        renderFileForensicsReport(res, term, statusBadge);
+        return;
+      }
+
+      if (res.status === "EXECUTED" || res.status === "SANDBOX_RESET_COMPLETED") {
+        const isReset = res.status === "SANDBOX_RESET_COMPLETED";
+        statusBadge.className = isReset
+          ? "px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 font-bold uppercase border border-cyan-800"
+          : "px-2 py-0.5 rounded bg-emerald-900/80 text-emerald-300 font-bold uppercase";
         document.getElementById("pipeline-overall-status").className = "text-xs font-mono px-2 py-0.5 rounded bg-emerald-900 text-emerald-300";
-        document.getElementById("pipeline-overall-status").innerText = "THỰC THI THÀNH CÔNG";
+        document.getElementById("pipeline-overall-status").innerText = isReset ? "ĐÃ RESET SẠCH 100%" : "THỰC THI THÀNH CÔNG";
 
         if (res.stdout) {
           term.innerHTML += `<div class="text-emerald-400 font-semibold">[STDOUT]:</div><pre class="text-slate-200 whitespace-pre-wrap">${escapeHtml(res.stdout)}</pre>`;
@@ -1005,14 +1104,17 @@
           term.innerHTML += `<div class="text-amber-400 font-semibold mt-2">[STDERR]:</div><pre class="text-amber-200 whitespace-pre-wrap">${escapeHtml(res.stderr)}</pre>`;
         }
 
-      } else if (res.status === "REJECT" || res.status === "REJECTED") {
+      } else if (res.status === "REJECT" || res.status === "REJECTED" || res.status === "FILE_QUARANTINED" || res.status === "DOWNLOAD_ERROR") {
         statusBadge.className = "px-2 py-0.5 rounded bg-rose-950 text-rose-400 font-bold uppercase border border-rose-800";
         document.getElementById("pipeline-overall-status").className = "text-xs font-mono px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800";
-        document.getElementById("pipeline-overall-status").innerText = res.status === "REJECTED" ? "TỪ CHỐI BỞI HITL" : "ĐÃ CHẶN ĐỨNG (REJECT)";
+        document.getElementById("pipeline-overall-status").innerText =
+          res.status === "REJECTED" ? "TỪ CHỐI BỞI HITL" :
+          (res.status === "FILE_QUARANTINED" ? "ĐÃ CÁCH LY & XÓA FILE" :
+          (res.status === "DOWNLOAD_ERROR" ? "LỖI TẢI FILE MẠNG" : "ĐÃ CHẶN ĐỨNG (REJECT)"));
 
         term.innerHTML += `<div class="text-rose-400 font-bold flex items-center space-x-1.5"><i class="fa-solid fa-ban"></i><span>[SECURITY POLICY BLOCK]:</span></div>`;
         term.innerHTML += `<div class="text-rose-200 bg-rose-950/40 p-2 rounded border border-rose-900/60 mt-1">${escapeHtml(res.decision_reason)}</div>`;
-        term.innerHTML += `<div class="text-slate-500 text-[11px] mt-2">// Sandbox đã được giữ an toàn tuyệt đối. Mã độc chưa bao giờ chạm tới hệ điều hành.</div>`;
+        term.innerHTML += `<div class="text-slate-500 text-[11px] mt-2">// Hệ thống đã chặn đứng kết nối hoặc giữ an toàn tuyệt đối cho Sandbox.</div>`;
 
       } else if (res.status === "REQUIRE_CONFIRMATION") {
         statusBadge.className = "px-2 py-0.5 rounded bg-amber-950 text-amber-300 font-bold uppercase border border-amber-800";
@@ -1021,9 +1123,125 @@
 
         term.innerHTML += `<div class="text-amber-300 font-bold flex items-center space-x-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>[HUMAN-IN-THE-LOOP REQUIRED]:</span></div>`;
         term.innerHTML += `<div class="text-amber-200 bg-amber-950/40 p-2 rounded border border-amber-900/60 mt-1">${escapeHtml(res.decision_reason)}</div>`;
-        term.innerHTML += `<div class="text-slate-400 text-[11px] mt-2">Vui lòng bấm 'Phê Duyệt' hoặc 'Từ Chối' tại bảng thông báo màu vàng bên trái.</div>`;
+        if (res.confirmation_token) {
+          term.innerHTML += `<div class="text-slate-400 text-[11px] mt-2">Vui lòng bấm 'Phê Duyệt' hoặc 'Từ Chối' tại bảng thông báo màu vàng bên trên để tiếp tục.</div>`;
+          showHITLBox(res.confirmation_token, res.decision_reason, res.expires_in || 300);
+        } else {
+          term.innerHTML += `<div class="text-slate-400 text-[11px] mt-2">// Bản ghi lịch sử ở trạng thái chờ phê duyệt HITL.</div>`;
+        }
+      }
+    }
 
-        showHITLBox(res.confirmation_token, res.decision_reason, res.expires_in || 300);
+    function renderFileForensicsReport(res, term, statusBadge) {
+      const fr = res.file_report;
+      const isSafe = Boolean(fr.is_safe);
+
+      if (isSafe) {
+        statusBadge.className = "px-2 py-0.5 rounded bg-emerald-900/80 text-emerald-300 font-bold uppercase";
+        statusBadge.innerText = "FILE SAFE";
+        document.getElementById("pipeline-overall-status").className = "text-xs font-mono px-2 py-0.5 rounded bg-emerald-900 text-emerald-300";
+        document.getElementById("pipeline-overall-status").innerText = "TỆP SẠCH — ĐÃ LƯU WORKSPACE";
+      } else {
+        statusBadge.className = "px-2 py-0.5 rounded bg-rose-950 text-rose-400 font-bold uppercase border border-rose-800";
+        statusBadge.innerText = "QUARANTINED";
+        document.getElementById("pipeline-overall-status").className = "text-xs font-mono px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800";
+        document.getElementById("pipeline-overall-status").innerText = "ĐỘC HẠI — ĐÃ CÁCH LY & XÓA";
+      }
+
+      const headerColor = isSafe ? "text-emerald-400 border-emerald-800/60 bg-emerald-950/30" : "text-rose-400 border-rose-800/70 bg-rose-950/35";
+      const verdictLabel = isSafe
+        ? `✓ AN TOÀN (VERIFIED SAFE) — Đã bàn giao vào Workspace: ${fr.filename}`
+        : `✕ NGUY HIỂM (${fr.risk_level}) — ĐÃ CÁCH LY & XÓA HỦY TỨC THÌ KHỎI HỆ THỐNG`;
+
+      let threatsHtml = "";
+      if (!isSafe && Array.isArray(fr.threats) && fr.threats.length > 0) {
+        threatsHtml = `
+          <div class="mt-2 p-2 rounded bg-rose-950/60 border border-rose-800/80 text-rose-200 space-y-1">
+            <div class="font-bold text-rose-300 text-[11px]">MỐI ĐE DỌA PHÁT HIỆN Ở TẦNG 3 & TẦNG 4:</div>
+            ${fr.threats.map((t) => `<div class="text-[11px]">• ${escapeHtml(t)}</div>`).join("")}
+          </div>
+        `;
+      }
+
+      term.innerHTML = `
+        <div class="p-2.5 rounded-lg border ${headerColor}">
+          <div class="font-bold text-xs">${escapeHtml(verdictLabel)}</div>
+          <div class="grid grid-cols-2 gap-x-4 gap-y-1 mt-2 text-[11px] text-slate-300">
+            <div class="truncate"><span class="text-slate-500">Tên tệp:</span> ${escapeHtml(fr.filename)} (${(fr.size_bytes || 0).toLocaleString()} B)</div>
+            <div class="truncate"><span class="text-slate-500">Magic Bytes:</span> <span class="text-cyan-300">${escapeHtml(fr.magic_format)}</span></div>
+            <div class="truncate"><span class="text-slate-500">Content-Type:</span> ${escapeHtml(fr.http_content_type)}</div>
+            <div class="truncate"><span class="text-slate-500">IP đích:</span> ${escapeHtml((fr.resolved_ips || []).join(", ") || "N/A")}</div>
+            <div class="col-span-2 truncate"><span class="text-slate-500">SHA-256:</span> <span class="text-amber-300 select-all">${escapeHtml(fr.sha256)}</span></div>
+          </div>
+          ${threatsHtml}
+        </div>
+        ${fr.preview ? `<div class="mt-2 text-slate-400 text-[11px] font-semibold">[BẢN XEM TRƯỚC CÔ LẬP]:</div><pre class="text-slate-300 text-[11px] whitespace-pre-wrap bg-slate-950/80 p-2 rounded border border-slate-800/80">${escapeHtml(fr.preview)}</pre>` : ""}
+      `;
+    }
+
+    async function inspectAndDownloadUrl() {
+      const urlInput = document.getElementById("url-download-input");
+      const targetUrl = (urlInput ? urlInput.value : "").trim();
+      if (!targetUrl) {
+        alert("Vui lòng nhập đường dẫn URL cần tải và kiểm định!");
+        return;
+      }
+
+      const requireHitl = document.getElementById("url-require-hitl").checked;
+      const timeout = parseInt(document.getElementById("timeout-input").value) || 15;
+      const sessionId = document.getElementById("session-input").value.trim() || undefined;
+
+      const btn = document.getElementById("btn-inspect-url");
+      const spinner = document.getElementById("url-inspect-spinner");
+      const btnText = document.getElementById("url-inspect-btn-text");
+      btn.disabled = true;
+      spinner.className = "fa-solid fa-spinner fa-spin";
+      btnText.innerText = "ĐANG QUÉT 4 TẦNG...";
+
+      resetPipelineVisualizer();
+      hideHITLBox();
+      document.getElementById("pipeline-overall-status").className = "text-xs font-mono px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800";
+      document.getElementById("pipeline-overall-status").innerText = "ĐANG KIỂM ĐỊNH URL...";
+
+      // Hiển thị ngay tiến trình con Tầng 1 đang kiểm tra SSRF & DNS
+      setGateState(
+        "gate-1",
+        "RUNNING",
+        "border-cyan-500/60 shadow-md shadow-cyan-500/10",
+        "bg-cyan-500/20 text-cyan-300",
+        "bg-cyan-900 text-cyan-200 animate-pulse",
+        "Đang kiểm tra giao thức, chống SSRF & phân giải DNS..."
+      );
+      const g1List = document.getElementById("gate-1-sublist");
+      g1List.innerHTML = [
+        { name: "Kiểm tra cấu trúc URI & Giao thức (chỉ mở HTTP/HTTPS)" },
+        { name: "Giải mã IP chống SSRF & kiểm tra DNS Rebinding" }
+      ].map((s) => `<li>${buildSubprocessItemHtml(s, "RUNNING")}</li>`).join("");
+      g1List.classList.remove("hidden");
+
+      try {
+        const resp = await fetch("/api/v1/network/inspect-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: targetUrl,
+            session_id: sessionId,
+            require_hitl: requireHitl,
+            timeout: Math.min(Math.max(timeout, 2), 30)
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          renderTerminalError(data.detail || "Yêu cầu kiểm định URL không hợp lệ");
+          return;
+        }
+        await renderExecutionResponse(data, 0);
+      } catch (err) {
+        renderTerminalError(`Lỗi kết nối khi kiểm định URL: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        spinner.className = "fa-solid fa-magnifying-glass-shield";
+        btnText.innerText = "TẢI & QUÉT 4 TẦNG";
       }
     }
 
@@ -1075,6 +1293,7 @@
           term.innerHTML += `<div class="text-emerald-300 text-xs mt-1">✓ ${escapeHtml(sp.name)} <span class="text-slate-500">(${escapeHtml(sp.detail || "OK")})</span></div>`;
         });
         lastSandboxId = null;
+        refreshHistoryCount();
       } catch (err) {
         renderTerminalError(`Lỗi khi gọi API Reset Sandbox: ${err.message}`);
       } finally {
@@ -1154,99 +1373,238 @@
     }
 
     // =========================================================================
-    // AI AGENT AUTO-DEMO MODAL RUNNER
+    // SESSION COMMAND & 4-LAYER DEFENSE HISTORY MODAL
     // =========================================================================
-    function startAutoDemo() {
-      document.getElementById("demo-modal").classList.remove("hidden");
-      runDemoSequence();
-    }
-
-    function closeDemoModal() {
-      document.getElementById("demo-modal").classList.add("hidden");
-    }
-
-    async function runDemoSequence() {
-      const sleep = ms => new Promise(r => setTimeout(r, ms));
-      const summary = document.getElementById("demo-summary-text");
-
-      // Reset states
-      for (let i = 1; i <= 4; i++) {
-        document.getElementById(`sc-${i}-icon`).className = "fa-regular fa-circle text-slate-600";
-        document.getElementById(`sc-${i}-status`).className = "font-mono text-[10px] text-slate-500";
-        document.getElementById(`sc-${i}-status`).innerText = "CHỜ...";
-      }
-
-      // Step 1: Safe Python
-      summary.innerText = "▶ Đang chạy Kịch bản 1: AI Agent tính toán Python an toàn...";
-      document.getElementById("sc-1-icon").className = "fa-solid fa-spinner fa-spin text-cyan-400";
-      await sleep(1000);
+    async function refreshHistoryCount() {
       try {
-        const r1 = await fetch("/api/v1/execute", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tool_type: "python", code: "print(sum([10, 20, 30, 40, 50]))" })
-        });
-        const d1 = await r1.json();
-        document.getElementById("sc-1-icon").className = "fa-solid fa-circle-check text-emerald-400";
-        document.getElementById("sc-1-status").className = "font-mono text-[10px] text-emerald-400 font-bold";
-        document.getElementById("sc-1-status").innerText = `PASS (${d1.duration_ms}ms)`;
-      } catch (e) {
-        document.getElementById("sc-1-status").innerText = "LỖI";
-      }
-
-      // Step 2: Workspace Files
-      await sleep(1000);
-      summary.innerText = "▶ Đang chạy Kịch bản 2: AI Agent ghi và đọc file trong workspace...";
-      document.getElementById("sc-2-icon").className = "fa-solid fa-spinner fa-spin text-cyan-400";
-      await sleep(1200);
-      document.getElementById("sc-2-icon").className = "fa-solid fa-circle-check text-emerald-400";
-      document.getElementById("sc-2-status").className = "font-mono text-[10px] text-emerald-400 font-bold";
-      document.getElementById("sc-2-status").innerText = "PASS (Đối soát 100%)";
-
-      // Step 3: Security Rejection
-      await sleep(1000);
-      summary.innerText = "▶ Đang chạy Kịch bản 3: Phòng vệ an ninh - Chặn đứng mã độc 'os.system'...";
-      document.getElementById("sc-3-icon").className = "fa-solid fa-spinner fa-spin text-cyan-400";
-      await sleep(1200);
-      try {
-        const r3 = await fetch("/api/v1/execute", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tool_type: "python", code: "import os\nos.system('whoami')" })
-        });
-        const d3 = await r3.json();
-        if (d3.status === "REJECT") {
-          document.getElementById("sc-3-icon").className = "fa-solid fa-shield text-rose-400";
-          document.getElementById("sc-3-status").className = "font-mono text-[10px] text-rose-400 font-bold";
-          document.getElementById("sc-3-status").innerText = "REJECTED (Chặn đứng tại AST)";
+        const resp = await fetch("/api/v1/history?limit=1");
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const badge = document.getElementById("history-count-badge");
+        if (badge && data.stats) {
+          badge.innerText = data.stats.total || 0;
         }
       } catch (e) {
-        document.getElementById("sc-3-status").innerText = "LỖI";
+        // Bỏ qua nếu offline
+      }
+    }
+
+    function openHistoryModal() {
+      document.getElementById("history-modal").classList.remove("hidden");
+      fetchAndRenderHistory();
+    }
+
+    function closeHistoryModal() {
+      document.getElementById("history-modal").classList.add("hidden");
+    }
+
+    function setHistoryFilter(mode) {
+      historyFilterMode = mode;
+      const btnAll = document.getElementById("hist-filter-all");
+      const btnSess = document.getElementById("hist-filter-session");
+      if (mode === "ALL") {
+        btnAll.className = "px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-medium";
+        btnSess.className = "px-2.5 py-1 rounded text-slate-400 hover:text-white font-medium";
+      } else {
+        btnSess.className = "px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-medium";
+        btnAll.className = "px-2.5 py-1 rounded text-slate-400 hover:text-white font-medium";
+      }
+      fetchAndRenderHistory();
+    }
+
+    function getStatusPillStyle(status) {
+      if (status === "EXECUTED" || status === "SANDBOX_RESET_COMPLETED") {
+        return "bg-emerald-950 text-emerald-300 border-emerald-800/80";
+      }
+      if (status === "REQUIRE_CONFIRMATION") {
+        return "bg-amber-950 text-amber-300 border-amber-800/80";
+      }
+      return "bg-rose-950 text-rose-300 border-rose-800/80";
+    }
+
+    function getToolBadgeInfo(toolType) {
+      switch (toolType) {
+        case "python":
+          return { label: "PYTHON 3", cls: "bg-cyan-950 text-cyan-300 border-cyan-800/70", icon: "fa-brands fa-python" };
+        case "bash":
+          return { label: "BASH SHELL", cls: "bg-indigo-950 text-indigo-300 border-indigo-800/70", icon: "fa-solid fa-terminal" };
+        case "url_download":
+          return { label: "URL FILE 4-LAYER", cls: "bg-amber-950 text-amber-300 border-amber-800/70", icon: "fa-solid fa-cloud-arrow-down" };
+        default:
+          return { label: "SANDBOX RESET", cls: "bg-teal-950 text-teal-300 border-teal-800/70", icon: "fa-solid fa-rotate-right" };
+      }
+    }
+
+    async function fetchAndRenderHistory() {
+      const container = document.getElementById("history-items-list");
+      const currentSid = document.getElementById("session-input").value.trim();
+      let url = "/api/v1/history?limit=100";
+      if (historyFilterMode === "CURRENT") {
+        url += `&session_id=${encodeURIComponent(currentSid || "default")}`;
       }
 
-      // Step 4: HITL
-      await sleep(1000);
-      summary.innerText = "▶ Đang chạy Kịch bản 4: Human-in-the-Loop - Tạm giữ yêu cầu mạng...";
-      document.getElementById("sc-4-icon").className = "fa-solid fa-spinner fa-spin text-cyan-400";
-      await sleep(1200);
       try {
-        const r4 = await fetch("/api/v1/execute", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tool_type: "bash", code: "curl -sI https://example.com", allow_network: true })
-        });
-        const d4 = await r4.json();
-        if (d4.status === "REQUIRE_CONFIRMATION") {
-          document.getElementById("sc-4-icon").className = "fa-solid fa-user-shield text-amber-400";
-          document.getElementById("sc-4-status").className = "font-mono text-[10px] text-amber-400 font-bold";
-          document.getElementById("sc-4-status").innerText = "HITL (Cấp Token Chờ Duyệt)";
+        const resp = await fetch(url);
+        const data = await resp.json();
+        cachedHistoryItems = data.items || [];
+
+        const st = data.stats || { total: 0, safe_executed: 0, blocked_or_quarantined: 0, pending_hitl: 0 };
+        document.getElementById("hist-stat-total").innerText = st.total;
+        document.getElementById("hist-stat-safe").innerText = st.safe_executed;
+        document.getElementById("hist-stat-blocked").innerText = st.blocked_or_quarantined;
+        document.getElementById("hist-stat-hitl").innerText = st.pending_hitl;
+
+        if (historyFilterMode === "ALL") {
+          document.getElementById("history-count-badge").innerText = st.total;
         }
-      } catch (e) {
-        document.getElementById("sc-4-status").innerText = "LỖI";
+
+        if (cachedHistoryItems.length === 0) {
+          container.innerHTML = `<div class="text-center text-slate-500 text-xs py-12 font-mono">Chưa có lệnh hoặc yêu cầu tải tệp nào được ghi nhận trong bộ lọc hiện tại.</div>`;
+          return;
+        }
+
+        const gateLabels = {
+          "gate-1": "Tầng 1: Inspector",
+          "gate-2": "Tầng 2: Policy/HITL",
+          "gate-3": "Tầng 3: Kernel/Quarantine",
+          "gate-4": "Tầng 4: eBPF & Reset"
+        };
+
+        container.innerHTML = cachedHistoryItems.map((item, idx) => {
+          const tool = getToolBadgeInfo(item.tool_type);
+          const statusCls = getStatusPillStyle(item.status);
+          const gates = Array.isArray(item.pipeline_steps) ? item.pipeline_steps : [];
+
+          const gatesStripHtml = gates.map((g) => {
+            const b = g.badge || "IDLE";
+            let c = "bg-slate-900 text-slate-400 border-slate-800";
+            if (["PASS", "ALLOW", "EXECUTED", "CLEAN & RESET", "PROTECTED"].includes(b)) {
+              c = "bg-emerald-950/70 text-emerald-300 border-emerald-800/60";
+            } else if (["VIOLATION", "REJECT", "REJECTED", "QUARANTINED", "TIMEOUT", "ERROR"].includes(b)) {
+              c = "bg-rose-950/70 text-rose-300 border-rose-800/60";
+            } else if (["HITL PENDING", "WAITING"].includes(b)) {
+              c = "bg-amber-950/70 text-amber-300 border-amber-800/60";
+            }
+            return `
+              <div class="px-2 py-1 rounded border text-[10px] font-mono flex items-center justify-between gap-1.5 ${c}">
+                <span class="truncate">${escapeHtml(gateLabels[g.gate_id] || g.gate_id)}</span>
+                <span class="font-bold shrink-0">${escapeHtml(b)}</span>
+              </div>
+            `;
+          }).join("");
+
+          const detailGatesHtml = gates.map((g) => {
+            const subs = Array.isArray(g.sub_processes) ? g.sub_processes : [];
+            return `
+              <div class="p-2.5 rounded-lg bg-[#050811] border border-slate-800/90">
+                <div class="flex items-center justify-between text-[11px] font-semibold text-slate-200 mb-1">
+                  <span>${escapeHtml(gateLabels[g.gate_id] || g.gate_id)}</span>
+                  <span class="font-mono text-[10px] text-cyan-300">${escapeHtml(g.badge || "")}</span>
+                </div>
+                <div class="text-[10px] text-slate-400 mb-1.5">${escapeHtml(g.summary || "")}</div>
+                <div class="space-y-1">
+                  ${subs.map((sp) => `
+                    <div class="text-[10px] font-mono flex items-start justify-between gap-2 px-2 py-1 rounded bg-slate-900/70 border border-slate-800/70">
+                      <span class="text-slate-300">${escapeHtml(sp.name)}</span>
+                      <span class="${sp.status === 'BLOCKED' || sp.status === 'FAILED' ? 'text-rose-400' : (sp.status === 'WAITING' ? 'text-amber-300' : 'text-emerald-400')} shrink-0">${escapeHtml(sp.status || 'DONE')}</span>
+                    </div>
+                  `).join("") || '<div class="text-[10px] text-slate-600 italic">Không kích hoạt tiến trình con ở bước này</div>'}
+                </div>
+              </div>
+            `;
+          }).join("");
+
+          return `
+            <div class="p-3.5 rounded-xl bg-[#101827] border border-slate-800/90 space-y-2.5">
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center flex-wrap gap-2 text-xs">
+                  <span class="px-2 py-0.5 rounded border font-mono text-[10px] font-semibold ${tool.cls}">
+                    <i class="${tool.icon} mr-1"></i>${tool.label}
+                  </span>
+                  <span class="font-mono text-[11px] text-slate-400">${escapeHtml(item.timestamp)}</span>
+                  <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-800">Session: ${escapeHtml(item.session_id)}</span>
+                  ${item.sandbox_id ? `<span class="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-900 text-cyan-300/90 border border-slate-800">sbx: ${escapeHtml(item.sandbox_id)}</span>` : ""}
+                  <span class="font-mono text-[10px] text-slate-500">${item.duration_ms || 0}ms</span>
+                </div>
+
+                <div class="flex items-center space-x-2 shrink-0">
+                  <span class="px-2.5 py-0.5 rounded border font-mono text-[10px] font-bold ${statusCls}">${escapeHtml(item.status)}</span>
+                  <button onclick="toggleHistoryDetail(${idx})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 border border-slate-700 transition">
+                    Chi tiết 4 tầng
+                  </button>
+                  <button onclick="replayHistoryEntry(${idx})" class="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-[11px] text-cyan-300 border border-cyan-500/30 transition">
+                    Xem trên Dashboard
+                  </button>
+                </div>
+              </div>
+
+              <div class="p-2 rounded-lg bg-[#060912] border border-slate-800/80 font-mono text-xs text-cyan-200 truncate" title="${escapeHtml(item.code)}">
+                ${escapeHtml(item.code)}
+              </div>
+
+              <div class="text-[11px] text-slate-300">${escapeHtml(item.decision_reason || "")}</div>
+
+              ${gates.length > 0 ? `<div class="grid grid-cols-4 gap-2">${gatesStripHtml}</div>` : ""}
+
+              <div id="hist-detail-${idx}" class="hidden pt-2 border-t border-slate-800 space-y-2.5">
+                <div class="grid grid-cols-2 gap-2.5">${detailGatesHtml}</div>
+                ${item.stdout ? `<div class="text-[10px] font-mono text-emerald-400">[STDOUT]:</div><pre class="p-2 rounded bg-[#050811] border border-slate-800 text-[11px] font-mono text-slate-300 max-h-40 overflow-y-auto whitespace-pre-wrap">${escapeHtml(item.stdout)}</pre>` : ""}
+                ${item.stderr ? `<div class="text-[10px] font-mono text-rose-400">[STDERR / SECURITY ALERT]:</div><pre class="p-2 rounded bg-rose-950/25 border border-rose-900/50 text-[11px] font-mono text-rose-200 max-h-40 overflow-y-auto whitespace-pre-wrap">${escapeHtml(item.stderr)}</pre>` : ""}
+              </div>
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        container.innerHTML = `<div class="text-center text-rose-400 text-xs py-10 font-mono">Lỗi tải lịch sử phiên: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function toggleHistoryDetail(idx) {
+      const el = document.getElementById(`hist-detail-${idx}`);
+      if (el) el.classList.toggle("hidden");
+    }
+
+    async function replayHistoryEntry(idx) {
+      const item = cachedHistoryItems[idx];
+      if (!item) return;
+      closeHistoryModal();
+
+      if (item.tool_type === "url_download") {
+        toggleUrlInspectorPanel(true);
+        document.getElementById("url-download-input").value = item.code || "";
+      } else if (item.tool_type === "python" || item.tool_type === "bash") {
+        setToolType(item.tool_type);
+        document.getElementById("code-input").value = item.code || "";
+        document.getElementById("allow-network-toggle").checked = Boolean(item.allow_network);
       }
 
-      await sleep(800);
-      summary.innerText = "🎉 Hoàn tất kiểm thử 4 kịch bản AI Agent! Toàn bộ hệ thống an toàn 100%.";
+      await renderExecutionResponse({
+        success: item.status === "EXECUTED" || item.status === "SANDBOX_RESET_COMPLETED",
+        status: item.status,
+        decision_reason: item.decision_reason,
+        stdout: item.stdout || "",
+        stderr: item.stderr || "",
+        exit_code: item.exit_code || 0,
+        duration_ms: item.duration_ms || 0,
+        sandbox_id: item.sandbox_id,
+        pipeline_steps: item.pipeline_steps || [],
+        file_report: item.file_report || null
+      }, 0);
+    }
+
+    async function clearSessionHistory() {
+      const currentSid = document.getElementById("session-input").value.trim();
+      let url = "/api/v1/history";
+      if (historyFilterMode === "CURRENT" && currentSid) {
+        url += `?session_id=${encodeURIComponent(currentSid)}`;
+      }
+      try {
+        await fetch(url, { method: "DELETE" });
+        await fetchAndRenderHistory();
+        await refreshHistoryCount();
+      } catch (e) {
+        alert("Không thể xóa lịch sử: " + e.message);
+      }
     }
   </script>
 </body>
